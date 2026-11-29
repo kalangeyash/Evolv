@@ -9,6 +9,30 @@ import { Input, Select, parseInputNumber } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/feedback";
 import { MEAL_LABELS, NUTRIENT_LABELS, NUTRIENT_UNITS, fmt } from "@/lib/utils/format";
+import type { FoodAction } from "@/lib/import/plan";
+import { FoodDetailsView } from "@/components/food/food-details";
+import { ReportAnalysis, hasAnalysis } from "./report-analysis";
+
+export type PlanStatus = Record<string, FoodAction["kind"]>;
+
+/** What saving will do with an entry, once the day's stored entries are known. */
+function PlanBadge({ kind, n }: { kind: FoodAction["kind"] | undefined; n: number | null }) {
+  switch (kind) {
+    case "insert":
+      return <Badge tone="accent">New</Badge>;
+    case "update":
+      return <Badge tone="warn">Updates saved entry{n !== null ? ` #${n}` : ""}</Badge>;
+    case "same":
+      return <Badge tone="outline">Already saved</Badge>;
+    case "keep-corrected":
+      return <Badge tone="outline">Kept: you corrected it</Badge>;
+    case "duplicate":
+    case "in-day":
+      return <Badge tone="outline">Already in the day</Badge>;
+    default:
+      return null;
+  }
+}
 import { cn } from "@/lib/utils/cn";
 
 /** Numeric input that commits on blur; empty means "missing" (null), never zero. */
@@ -71,7 +95,7 @@ function IssueList({ issues }: { issues: { level: string; message: string }[] })
   );
 }
 
-function EntryEditor({ e, onChange }: { e: ParsedEntry; onChange: (patch: Partial<ParsedEntry>) => void }) {
+function EntryEditor({ e, onChange, status }: { e: ParsedEntry; onChange: (patch: Partial<ParsedEntry>) => void; status?: FoodAction["kind"] }) {
   const setNutrient = (k: NutrientKey) => (v: number | null) =>
     onChange({ [k]: v, approximateFields: e.approximateFields.filter((f) => f !== k) } as Partial<ParsedEntry>);
   const hasError = e.issues.some((i) => i.level === "error") && e.include;
@@ -83,6 +107,11 @@ function EntryEditor({ e, onChange }: { e: ParsedEntry; onChange: (patch: Partia
           <span className="sr-only">Include entry</span>
           {e.entryNumber !== null ? <span className="tabular">#{e.entryNumber}</span> : null}
         </label>
+        {e.include && status ? (
+          <span className="mt-2.5">
+            <PlanBadge kind={status} n={e.entryNumber} />
+          </span>
+        ) : null}
         <div className="min-w-[200px] flex-1">
           <Input aria-label="Food name" value={e.mealName} onChange={(ev) => onChange({ mealName: ev.target.value })} className="h-9 font-medium" placeholder="Food name" />
         </div>
@@ -116,6 +145,7 @@ function EntryEditor({ e, onChange }: { e: ParsedEntry; onChange: (patch: Partia
       </div>
       {e.description ? <p className="mt-1 text-[12.5px] text-muted">{e.description}</p> : null}
       {e.notes ? <p className="mt-1 whitespace-pre-line text-[12px] text-faint">{e.notes}</p> : null}
+      <FoodDetailsView details={e.details} className="mt-2" />
       <IssueList issues={e.issues.filter((i) => i.level !== "info" || i.field !== "time" || !e.time)} />
     </li>
   );
@@ -130,6 +160,7 @@ export function ImportPreview({
   recordWeight,
   setRecordWeight,
   weightHint,
+  planStatus,
 }: {
   report: ParsedReport;
   validation: ValidationResult;
@@ -139,6 +170,7 @@ export function ImportPreview({
   recordWeight: boolean;
   setRecordWeight: (v: boolean) => void;
   weightHint: string | null;
+  planStatus?: PlanStatus;
 }) {
   const m = report.metadata;
   const patchEntry = (key: string, patch: Partial<ParsedEntry>) =>
@@ -148,6 +180,9 @@ export function ImportPreview({
   const dayScope = report.totalsScope === "day";
   const extras = extrasSummary(report);
   const workoutCount = report.workouts.filter((w) => w.include).length;
+  const detailed = report.entries.filter((e) => !e.fromSummary);
+  const summary = report.entries.filter((e) => e.fromSummary);
+  const summaryNew = summary.filter((e) => e.include && planStatus?.[e.key] === "insert").length;
 
   return (
     <div className="space-y-4">
@@ -197,7 +232,7 @@ export function ImportPreview({
               <p className="mb-1 text-[12px] text-muted">Report date</p>
               <Input type="date" aria-label="Report date" value={m.date ?? ""} aria-invalid={!m.date} onChange={(e) => onChange({ ...report, metadata: { ...m, date: e.target.value || null } })} />
             </div>
-            <Meta label="Day" value={m.dayOfWeek} />
+            <Meta label="Day" value={report.details?.dayLabel ?? m.dayOfWeek} />
             <Meta label="Timezone" value={m.timezone} />
             <Meta label="Goal" value={m.goal} />
             <Meta label="Height" value={m.heightCm ? `${m.heightCm} cm` : null} />
@@ -216,19 +251,41 @@ export function ImportPreview({
 
       {/* Entries */}
       <Card>
-        <CardHeader title={`Food entries (${report.entries.length})`} description="Uncheck an entry to leave it out. Blank values are stored as missing, not zero. “~” marks values the report gave as approximate." />
+        <CardHeader title={`Food entries (${detailed.length})`} description="Uncheck an entry to leave it out. Blank values are stored as missing, not zero. “~” marks values the report gave as approximate." />
         <CardBody>
-          {report.entries.length ? (
+          {detailed.length ? (
             <ul className="space-y-3">
-              {report.entries.map((e) => (
-                <EntryEditor key={e.key} e={e} onChange={(p) => patchEntry(e.key, p)} />
+              {detailed.map((e) => (
+                <EntryEditor key={e.key} e={e} onChange={(p) => patchEntry(e.key, p)} status={planStatus?.[e.key]} />
               ))}
             </ul>
           ) : (
-            <p className="text-[13px] text-muted">No food entries were found.</p>
+            <p className="text-[13px] text-muted">{summary.length ? "This reply details no meals; see the day table below." : "No food entries were found."}</p>
           )}
         </CardBody>
       </Card>
+
+      {summary.length ? (
+        <Card>
+          <CardHeader
+            title={`Other meals in Gemini's day table (${summary.length})`}
+            description={
+              planStatus
+                ? summaryNew
+                  ? `${summaryNew} of these ${summaryNew === 1 ? "is" : "are"} not in EVOLV for this day yet and will be added from the table's totals (no item breakdown). The rest are already saved.`
+                  : "All of these are already saved for this day, so nothing is added from the table."
+                : "Meals from earlier replies. Each is added only if the day does not already hold it (same entry number, time or name)."
+            }
+          />
+          <CardBody>
+            <ul className="space-y-3">
+              {summary.map((e) => (
+                <EntryEditor key={e.key} e={e} onChange={(p) => patchEntry(e.key, p)} status={planStatus?.[e.key]} />
+              ))}
+            </ul>
+          </CardBody>
+        </Card>
+      ) : null}
 
       {/* Totals reconciliation */}
       <Card>
@@ -367,6 +424,15 @@ export function ImportPreview({
       ) : null}
 
       {report.extras && extras.length ? <ExtrasCard x={report.extras} /> : null}
+
+      {hasAnalysis(report.details) ? (
+        <Card>
+          <CardHeader title="Gemini's analysis" description="Saved with the import for reference. EVOLV calculates its own totals, trends and energy figures and does not use these." />
+          <CardBody>
+            <ReportAnalysis d={report.details} />
+          </CardBody>
+        </Card>
+      ) : null}
 
       {report.energyBalanceText || report.notes.length || report.uncertainties.length ? (
         <Card>

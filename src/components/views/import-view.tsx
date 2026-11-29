@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, ClipboardPaste, Eraser, FileSearch, History, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { parseReport, validateReport, type ParsedReport } from "@/lib/parser";
-import { checkDuplicates, commitImport, deleteImport, getImportRawText, type CommitResult, type DuplicateCheck, type ImportMode } from "@/lib/import/persist";
+import { checkDuplicates, commitImport, deleteImport, getImport, type CommitResult, type DuplicateCheck, type ImportMode } from "@/lib/import/persist";
 import { planFood, projectDay } from "@/lib/import/plan";
 import { useImports, useWeights } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
@@ -18,10 +18,11 @@ import { Callout, EmptyState } from "@/components/ui/feedback";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { ImportPreview } from "@/components/import/import-preview";
+import { ReportAnalysis, hasAnalysis } from "@/components/import/report-analysis";
 import { formatDay } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
-import type { DailyImport } from "@/lib/db/types";
+import type { DailyImport, ImportDetails } from "@/lib/db/types";
 
 export function ImportView() {
   const router = useRouter();
@@ -41,11 +42,15 @@ export function ImportView() {
   const isJson = report?.format === "json";
   // JSON totals are Gemini's running total for the day, so they are checked
   // against the day as it will be after this import.
-  const dayEntries = React.useMemo(() => {
-    if (!report || report.totalsScope !== "day" || !dup || !mode) return undefined;
+  const { dayEntries, planStatus } = React.useMemo(() => {
+    if (!report || !dup || !mode) return { dayEntries: undefined, planStatus: undefined };
     const replaced = new Set(mode === "replace" ? dup.sameDate.map((d) => d.id) : []);
     const existing = dup.existingFood.filter((f) => !(f.importId && replaced.has(f.importId)));
-    return projectDay(existing, planFood({ entries: report.entries, existing, mode, byEntryNumber: true }));
+    const plan = planFood({ entries: report.entries, existing, mode, byEntryNumber: report.format === "json" });
+    return {
+      dayEntries: report.totalsScope === "day" ? projectDay(existing, plan) : undefined,
+      planStatus: Object.fromEntries(plan.map((p) => [p.entry.key, p.action.kind])),
+    };
   }, [report, dup, mode]);
   const validation = React.useMemo(() => (report ? validateReport(report, { dayEntries }) : null), [report, dayEntries]);
   const stale = report !== null && text !== parsedText;
@@ -229,6 +234,7 @@ export function ImportView() {
             recordWeight={recordWeight}
             setRecordWeight={setRecordWeight}
             weightHint={weightHint}
+            planStatus={planStatus}
           />
 
           <div className="sticky bottom-20 z-20 flex flex-col gap-2 rounded-[14px] border border-line bg-surface/95 p-3 shadow-xl backdrop-blur sm:flex-row sm:items-center sm:justify-between lg:bottom-4">
@@ -323,13 +329,19 @@ function ImportHistory() {
   const router = useRouter();
   const [viewing, setViewing] = React.useState<DailyImport | null>(null);
   const [rawText, setRawText] = React.useState<string | null>(null);
+  const [details, setDetails] = React.useState<ImportDetails | null>(null);
   React.useEffect(() => {
     if (!viewing) return;
     let cancelled = false;
     setRawText(null);
-    // The original text is large, so it is loaded only when opened.
-    getImportRawText(viewing.id)
-      .then((t) => !cancelled && setRawText(t ?? "This report is no longer available."))
+    setDetails(null);
+    // The original text and analysis are large, so they are loaded only when opened.
+    getImport(viewing.id)
+      .then((imp) => {
+        if (cancelled) return;
+        setRawText(imp?.rawText ?? "This report is no longer available.");
+        setDetails(imp?.details ?? null);
+      })
       .catch(() => !cancelled && setRawText("Could not load the original text. Check your connection and try again."));
     return () => {
       cancelled = true;
@@ -365,11 +377,12 @@ function ImportHistory() {
                   <p className="tabular text-[12.5px] text-muted">
                     {fmt(imp.calculatedTotals.calories)} kcal, {fmt(imp.calculatedTotals.protein, { decimals: 1 })} g protein, imported {new Date(imp.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
                     {imp.mode !== "new" ? ` (${imp.mode})` : ""}
+                    {imp.metadata.reportType ? `, ${imp.metadata.reportType.replace(/_/g, " ")}` : ""}
                   </p>
                 </div>
                 <div className="flex gap-1">
                   <Button size="sm" variant="ghost" onClick={() => setViewing(imp)}>
-                    Original text
+                    {imp.metadata.format === "json" ? "Details" : "Original text"}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => { setDate(imp.date); router.push("/journal/"); }}>
                     Open day
@@ -386,7 +399,30 @@ function ImportHistory() {
         </Card>
       )}
       <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewing(null)}>
-        <DialogContent wide title={viewing ? `Report for ${formatDay(viewing.date)}` : ""} description="Exactly as pasted. Kept for audit.">
+        <DialogContent wide title={viewing ? `Report for ${formatDay(viewing.date)}` : ""} description="Gemini's analysis, notes and the report exactly as pasted. Kept for reference.">
+          {hasAnalysis(details) ? (
+            <div className="mb-4 rounded-[10px] border border-line p-4">
+              <ReportAnalysis d={details} />
+            </div>
+          ) : null}
+          {viewing?.notes.length || viewing?.uncertainties.length ? (
+            <div className="mb-4 space-y-2 text-[13px]">
+              {viewing.notes.length ? (
+                <ul className="list-disc pl-5 text-muted">
+                  {viewing.notes.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {viewing.uncertainties.length ? (
+                <ul className="list-disc pl-5 text-faint">
+                  {viewing.uncertainties.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
           <pre className="whitespace-pre-wrap break-words rounded-[10px] bg-surface-2 p-4 font-mono text-[12px] text-muted">{rawText ?? "Loading original report…"}</pre>
           {viewing?.warnings.length ? (
             <Callout tone="warn" title="Warnings at import time" className="mt-3">

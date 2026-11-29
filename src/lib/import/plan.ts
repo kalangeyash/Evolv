@@ -18,7 +18,9 @@ export type FoodAction =
   /** Already stored and edited by the user in EVOLV; the user's version wins. */
   | { kind: "keep-corrected"; existing: FoodEntry }
   /** Text merge: matched an existing entry by time, name and calories. */
-  | { kind: "duplicate" };
+  | { kind: "duplicate" }
+  /** A day-table row for a meal the day already holds. */
+  | { kind: "in-day"; existing: FoodEntry };
 
 export interface FoodPlanItem {
   entry: ParsedEntry;
@@ -39,6 +41,7 @@ export const UPDATABLE_FOOD_FIELDS = [
   "foodScoreScale",
   "approximateFields",
   "notes",
+  "details",
 ] as const;
 
 export function foodValuesFrom(e: ParsedEntry): Pick<FoodEntry, (typeof UPDATABLE_FOOD_FIELDS)[number]> {
@@ -59,13 +62,26 @@ export function foodValuesFrom(e: ParsedEntry): Pick<FoodEntry, (typeof UPDATABL
     foodScoreScale: e.foodScoreScale,
     approximateFields: e.approximateFields,
     notes: e.notes ?? null,
+    details: e.details ?? null,
   };
 }
 
+/** Key order of stored jsonb is not preserved, so objects are compared canonically. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.keys(v as object)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
 const sameValue = (a: unknown, b: unknown) =>
-  Array.isArray(a) || Array.isArray(b)
-    ? JSON.stringify([...((a as unknown[]) ?? [])].sort()) === JSON.stringify([...((b as unknown[]) ?? [])].sort())
-    : (a ?? null) === (b ?? null);
+  Array.isArray(a) && Array.isArray(b) && a.every((x) => typeof x === "string")
+    ? canonical([...a].sort()) === canonical([...(b as unknown[])].sort())
+    : canonical(a) === canonical(b);
 
 /**
  * Decide what happens to each included entry.
@@ -75,6 +91,8 @@ const sameValue = (a: unknown, b: unknown) =>
  *   it in EVOLV. Entries without a number fall back to the text rules.
  * - Text merge: entries matching an existing one by time + name (+ calories)
  *   are skipped.
+ * - Day-table rows (fromSummary) are added only when the day holds no entry
+ *   with that number, time or name; they never update anything.
  *
  * `existing` must already exclude rows a replace will remove.
  */
@@ -88,10 +106,21 @@ export function planFood(opts: { entries: ParsedEntry[]; existing: FoodEntry[]; 
   }
   const sigs = new Set(existing.map((f) => entrySignature(f)));
   const names = new Set(existing.map((f) => `${f.time ?? ""}|${normalizeFoodName(f.mealName)}`));
+  const inDay = (e: ParsedEntry) =>
+    existing.find(
+      (f) =>
+        (e.entryNumber !== null && f.entryNumber === e.entryNumber) ||
+        (e.time !== null && f.time === e.time) ||
+        normalizeFoodName(f.mealName) === normalizeFoodName(e.mealName),
+    );
 
   return entries
     .filter((e) => e.include)
     .map((entry): FoodPlanItem => {
+      if (entry.fromSummary) {
+        const found = inDay(entry);
+        return { entry, action: found ? { kind: "in-day", existing: found } : { kind: "insert" } };
+      }
       const match = entry.entryNumber !== null ? imported.get(entry.entryNumber) : undefined;
       if (match) {
         if (match.corrected) return { entry, action: { kind: "keep-corrected", existing: match } };

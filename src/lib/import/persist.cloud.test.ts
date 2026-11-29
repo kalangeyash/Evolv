@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { loadFixture } from "@/test/fixtures";
 import { actAs, deleteTestUsers, newUser } from "@/test/cloud";
 import { parseReport } from "@/lib/parser";
-import { checkDuplicates, commitImport, deleteImport, getImportRawText, ImportBlockedError } from "./persist";
+import { checkDuplicates, commitImport, deleteImport, getImport, getImportRawText, ImportBlockedError } from "./persist";
 import { addFoodEntry, updateFoodEntry, deleteFoodEntry } from "@/lib/db/repos";
 import { dayNutrition } from "@/lib/analytics/nutrition";
 import { startFresh } from "@/lib/account/bootstrap";
@@ -296,6 +296,69 @@ describe("Gemini JSON reports (evolv.v1)", () => {
     expect(r.added).toEqual({ food: 0, workouts: 0, activity: false, weight: false });
     const imp = await selectById<DailyImport>("dailyImports", r.importId);
     expect(imp).toMatchObject({ notes: ["No meals logged"], reportedTotals: { calories: null }, reportedTargets: { calories: 2250 } });
+  });
+
+  it("saves the food breakdown and Gemini's analysis", async () => {
+    const items = [
+      { name: "Poha", brand: null, portion: "1 plate", weight_g: 200, calories: 250, protein: 5, carbs: 45, fat: 5, fiber: 2 },
+      { name: "Peanuts", brand: null, portion: "1 tbsp", weight_g: 10, calories: 60, protein: 3, carbs: 2, fat: 5, fiber: 1 },
+    ];
+    const r = await importJson(
+      reply({
+        schema: "evolv.v2",
+        entries: [entry(1, { calories: 310, protein: 8, carbs: 47, fat: 10, fiber: 3, is_protein_rich: false, fiber_level: "Low", items, assumptions: ["1 tbsp peanuts"] })],
+        insights: { strengths: ["Light breakfast"], watchouts: [], next_steps: ["Add eggs"] },
+        energy_balance: { bmr_kcal: { min: 1850, max: 1900 }, tdee_kcal: null, net_kcal: null, balance_type: null },
+      }),
+    );
+    const [food] = await foodOn(DATE);
+    expect(food.details).toEqual({
+      items: [
+        { name: "Poha", brand: null, portion: "1 plate", weightG: 200, calories: 250, protein: 5, carbs: 45, fat: 5, fiber: 2 },
+        { name: "Peanuts", brand: null, portion: "1 tbsp", weightG: 10, calories: 60, protein: 3, carbs: 2, fat: 5, fiber: 1 },
+      ],
+      proteinRich: false,
+      fiberLevel: "low",
+      assumptions: ["1 tbsp peanuts"],
+    });
+    const imp = await getImport(r.importId);
+    expect(imp?.details).toMatchObject({ insights: { strengths: ["Light breakfast"], nextSteps: ["Add eggs"] }, energy: { bmrKcal: { min: 1850, max: 1900 } } });
+    // Re-sending the same reply changes nothing, even though jsonb reorders keys.
+    const again = await importJson(reply({ schema: "evolv.v2", entries: [entry(1, { calories: 310, protein: 8, carbs: 47, fat: 10, fiber: 3, is_protein_rich: false, fiber_level: "Low", items, assumptions: ["1 tbsp peanuts"] })] }));
+    expect(again.updated.food).toBe(0);
+    expect(again.skipped.food).toBe(1);
+  });
+
+  it("an end-of-day report fills meals whose replies were never imported, without duplicating the rest", async () => {
+    await importJson(reply({ entries: [entry(1)] }));
+    const r = await importJson(
+      reply({
+        schema: "evolv.v2",
+        report_type: "end_of_day_report",
+        entries: [entry(3, { time: "20:30", meal_category: "dinner", meal_name: "Grilled chicken salad", calories: 450, protein: 45, carbs: 15, fat: 22, fiber: 6 })],
+        day_totals: {
+          entries_count: 3,
+          consumed: { calories: 1270, protein: 71, carbs: 145, fat: 42, fiber: 17 },
+          targets: {},
+          meal_rows: [
+            { entry_number: 1, meal_category: "breakfast", meal_name: "Poha", time: "08:00", calories: 300, protein: 8, carbs: 50, fat: 8, fiber: 3 },
+            { entry_number: 2, meal_category: "lunch", meal_name: "Dal rice", time: "13:30", calories: 520, protein: 18, carbs: 80, fat: 12, fiber: 8 },
+            { entry_number: 3, meal_category: "dinner", meal_name: "Grilled chicken salad", time: "20:30", calories: 450, protein: 45, carbs: 15, fat: 22, fiber: 6 },
+          ],
+        },
+      }),
+    );
+    expect(r.added.food).toBe(2); // dinner (detailed) + lunch (from the day table)
+    expect(r.skipped.food).toBe(1); // breakfast already saved
+    const food = await foodOn(DATE);
+    expect(food.map((f) => [f.entryNumber, f.mealName, f.mealCategory])).toEqual([
+      [1, "Poha", "breakfast"],
+      [3, "Grilled chicken salad", "dinner"],
+      [2, "Dal rice", "lunch"],
+    ]);
+    const imp = await selectById<DailyImport>("dailyImports", r.importId);
+    expect(imp?.calculatedTotals.calories).toBe(1270);
+    expect(imp?.warnings).toEqual([]);
   });
 
   it("deleteImport removes the extras it created", async () => {

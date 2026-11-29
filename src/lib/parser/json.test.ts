@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseReport, validateReport } from ".";
 import { extractJsonReports, looksLikeJsonReport } from "./json";
@@ -188,8 +190,13 @@ describe("a full meal_log", () => {
       foodScore: 8,
       foodScoreScale: 10,
     });
-    expect(e.notes).toContain("Items: Paneer bhurji (Amul, 150 g): 380 kcal, P 24 g, C 8 g, F 28 g, Fiber 1 g");
-    expect(e.notes).toContain("Assumptions: Assumed 1 tsp oil for the bhurji");
+    expect(e.details).toEqual({
+      items: [{ name: "Paneer bhurji", brand: "Amul", portion: "150 g", weightG: 150, calories: 380, protein: 24, carbs: 8, fat: 28, fiber: 1 }],
+      proteinRich: null,
+      fiberLevel: null,
+      assumptions: ["Assumed 1 tsp oil for the bhurji"],
+    });
+    expect(e.notes).toBeNull();
   });
 
   it("maps activity, workouts with sets, weight and energy", () => {
@@ -199,7 +206,9 @@ describe("a full meal_log", () => {
     expect(r.metadata.weightKg).toBe(88);
     expect(r.extras?.weightTime).toBe("07:10");
     expect(r.energyBalanceKcal).toBe(-420);
-    expect(r.notes).toEqual(["Protein on track", "Next: Dinner: aim for ~45 g protein"]);
+    expect(r.notes).toEqual(["Protein on track"]);
+    expect(r.details?.insights.nextSteps).toEqual(["Dinner: aim for ~45 g protein"]);
+    expect(r.details?.energy?.tdeeKcal).toEqual({ min: 2650, max: 2650 });
   });
 
   it("maps the extras, placing last night's sleep before the report date", () => {
@@ -291,5 +300,128 @@ describe("several replies pasted together", () => {
   it("refuses replies from different dates", () => {
     const r = parseReport(`\`\`\`json\n${json(breakfast)}\n\`\`\`\n\`\`\`json\n${json({ ...FULL, date: "2026-11-30" })}\n\`\`\``);
     expect(validateReport(r).errors.some((e) => /several dates/.test(e.message))).toBe(true);
+  });
+});
+
+/** Schema v2: everything Gemini's original parser asked for, in EVOLV's layout. */
+describe("evolv.v2 details", () => {
+  const V2 = {
+    ...FULL,
+    schema: "evolv.v2",
+    report_type: "end_of_day_report",
+    day_label: "Sunday, November 29, 2026",
+    entries: [
+      {
+        ...FULL.entries[0],
+        is_protein_rich: true,
+        fiber_level: "Moderately",
+        items: [
+          { name: "Paneer bhurji", brand: "Amul", portion: "150 g", weight_g: 150, calories: 380, protein: 24, carbs: 8, fat: 28, fiber: 1 },
+          { name: "Whole-wheat roti", brand: null, portion: "2 rotis", weight_g: 80, calories: 240, protein: 8.5, carbs: 40, fat: 3, fiber: 6.5 },
+        ],
+      },
+    ],
+    day_totals: {
+      entries_count: 3,
+      consumed: { calories: 1450, protein: 98, carbs: 140, fat: 52, fiber: 22 },
+      targets: { calories: 2250, protein: 155, carbs: 220, fat: 70, fiber: 32 },
+      variance: { calories: -800, protein: -57, carbs: -80, fat: -18, fiber: -10 },
+      meal_rows: [
+        { entry_number: 1, meal_category: "breakfast", meal: "Poha with peanuts", time: "08:10", calories: 380, protein: 10, carbs: 52, fat: 14, fiber: 4 },
+        { entry_number: 2, meal: "Masala chai", time: "11:00", calories: 450, protein: 55.5, carbs: 40, fat: 7, fiber: 10.5 },
+        { entry_number: 3, meal: "Paneer bhurji with 2 rotis", time: "13:30", calories: 620, protein: 32.5, carbs: 48, fat: 31, fiber: 7.5 },
+      ],
+    },
+    weight: { weight_kg: 88.0, time: "07:10", measured_today: true, previous_weight_kg: 88.8, previous_date: "2026-11-28", baseline_weight_kg: 90.0, delta_from_previous_kg: -0.8, delta_from_baseline_kg: -2.0 },
+    activity: { ...FULL.activity, awards: ["Move goal 200%", "7-day streak"] },
+    energy_balance: { bmr_kcal: { min: 1850, max: 1900 }, tdee_kcal: { min: 2600, max: 2700 }, net_kcal: { min: 350, max: 490 }, balance_type: "deficit", text: null },
+    insights: { strengths: ["High protein lunch"], watchouts: ["Fat ran high at lunch"], next_steps: ["Keep dinner light"] },
+    next_steps: [],
+  };
+  const r = parseReport(json(V2));
+
+  it("keeps the food breakdown, protein-rich and fiber level", () => {
+    const e = r.entries[0];
+    expect(e.details?.items).toHaveLength(2);
+    expect(e.details?.proteinRich).toBe(true);
+    expect(e.details?.fiberLevel).toBe("moderate");
+    expect(e.issues.some((i) => /Items add up/.test(i.message))).toBe(false);
+  });
+
+  it("warns when items do not add up to the entry", () => {
+    const bad = parseReport(json({ ...V2, entries: [{ ...V2.entries[0], calories: 900 }] }));
+    expect(bad.entries[0].issues.some((i) => /Items add up to 620 kcal/.test(i.message))).toBe(true);
+  });
+
+  it("keeps Gemini's analysis", () => {
+    expect(r.details).toMatchObject({
+      dayLabel: "Sunday, November 29, 2026",
+      variance: { calories: -800, protein: -57 },
+      weighIn: { previousKg: 88.8, previousDate: "2026-11-28", baselineKg: 90, deltaFromPreviousKg: -0.8, deltaFromBaselineKg: -2 },
+      // A deficit given as positive sizes is stored as negative.
+      energy: { bmrKcal: { min: 1850, max: 1900 }, tdeeKcal: { min: 2600, max: 2700 }, netKcal: { min: -490, max: -350 }, balanceType: "deficit" },
+      awards: ["Move goal 200%", "7-day streak"],
+      insights: { strengths: ["High protein lunch"], watchouts: ["Fat ran high at lunch"], nextSteps: ["Keep dinner light"] },
+    });
+    expect(r.details?.mealRows).toHaveLength(3);
+    expect(r.energyBalanceKcal).toBe(-420);
+    expect(r.energyBalanceText).toBe("Net -490 to -350 kcal (deficit), TDEE 2600 to 2700 kcal, BMR 1850 to 1900 kcal");
+  });
+
+  it("offers day-table meals this reply does not detail, marked as from the summary", () => {
+    const summary = r.entries.filter((e) => e.fromSummary);
+    expect(summary.map((e) => [e.entryNumber, e.mealName, e.calories, e.mealCategory])).toEqual([
+      [1, "Poha with peanuts", 380, "breakfast"],
+      [2, "Masala chai", 450, "other"],
+    ]);
+    expect(r.entries.filter((e) => !e.fromSummary).map((e) => e.entryNumber)).toEqual([3]);
+  });
+
+  it("reads Gemini's original field names too", () => {
+    const original = parseReport(
+      json({
+        schema: "evolv.v2",
+        report_type: "meal_log",
+        date: "2026-11-29",
+        entries: [{ entry_number: 1, meal_slot: "Late Lunch", meal_title: "Rajma chawal", health_score: 7, is_protein_rich: "Yes", fiber_level: "High", nutrition: { calories_kcal: "~550", protein_g: 18, carbs_g: 90, fat_g: 10, fiber_g: 12 }, items: [{ name: "Rajma", portion_text: "1 katori", estimated_weight_g_or_ml: 150, calories_kcal: 200 }] }],
+        day_totals: { remaining_or_variance: { calories_kcal: -1700 }, meal_rows: [{ meal: "Late Lunch", time_ist: "15:10", calories_kcal: 550 }] },
+        weight: { current_weight_kg: 88.1, measured_today: true },
+        activity: { move_kcal: { actual: 500, goal: 600 }, stand_hrs: { actual: 9, goal: 12 }, steps: 8000, awards: ["Perfect week"] },
+        energy_balance: { estimated_tdee_kcal_range: { min: 2600, max: 2700 }, estimated_net_balance_kcal_range: { min: -300, max: -200, balance_type: "deficit" } },
+        insights: { strengths: [], watchouts_and_adjustments: ["Add a vegetable"], next_meal_or_day_recommendations: ["Greek yogurt at 5 pm"] },
+      }),
+    );
+    expect(original.entries[0]).toMatchObject({ mealName: "Rajma chawal", mealLabel: "Late Lunch", mealCategory: "lunch", calories: 550, protein: 18, foodScore: 7, approximateFields: ["calories"] });
+    expect(original.entries[0].details).toMatchObject({ proteinRich: true, fiberLevel: "high", items: [{ name: "Rajma", portion: "1 katori", weightG: 150, calories: 200 }] });
+    expect(original.metadata.weightKg).toBe(88.1);
+    expect(original.activity).toMatchObject({ moveCalories: 500, moveGoal: 600, standHours: 9, standGoal: 12, steps: 8000 });
+    expect(original.details).toMatchObject({ variance: { calories: -1700 }, awards: ["Perfect week"], insights: { watchouts: ["Add a vegetable"], nextSteps: ["Greek yogurt at 5 pm"] } });
+    expect(original.details?.energy?.netKcal).toEqual({ min: -300, max: -200 });
+    expect(original.energyBalanceKcal).toBe(-250);
+  });
+});
+
+describe("GEMINI_INSTRUCTIONS.md", () => {
+  // The example Gemini copies must import cleanly, so the doc and the parser cannot drift apart.
+  const doc = readFileSync(resolve(__dirname, "../../../GEMINI_INSTRUCTIONS.md"), "utf8");
+  const r = parseReport(doc.slice(doc.indexOf("```json")));
+
+  it("parses with no warnings or errors", () => {
+    expect(r.metadata.date).toBe("2026-11-29");
+    const v = validateReport(r);
+    expect(v.errors).toEqual([]);
+    expect(v.warnings).toEqual([]);
+    expect(r.entries.flatMap((e) => e.issues).filter((i) => i.level !== "info")).toEqual([]);
+    expect(r.ignored).toEqual([]);
+  });
+
+  it("is internally consistent: items add up to the entry, meal rows to the day", () => {
+    const e = r.entries.find((x) => !x.fromSummary)!;
+    for (const k of ["calories", "protein", "carbs", "fat", "fiber"] as const) {
+      expect(e.details!.items.reduce((s, it) => s + (it[k] ?? 0), 0)).toBeCloseTo(e[k]!, 5);
+      expect(r.details!.mealRows.reduce((s, row) => s + (row[k] ?? 0), 0)).toBeCloseTo(r.reportedTotals[k]!, 5);
+    }
+    // With the earlier meals already saved, the day matches Gemini's running total.
+    expect(validateReport(r, { dayEntries: r.entries }).comparisons.every((c) => c.status === "match")).toBe(true);
   });
 });

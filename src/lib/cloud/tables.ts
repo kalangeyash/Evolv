@@ -150,6 +150,7 @@ export const TABLES: Record<TableName, TableSpec> = {
       c("status", "text"),
       c("replacedById", "text"),
       c("mode", "text"),
+      c("details", "json"),
     ],
   },
   dailyNutritionSummaries: {
@@ -188,6 +189,7 @@ export const TABLES: Record<TableName, TableSpec> = {
       c("correctedFields", "arr"),
       c("original", "json"),
       c("notes", "text"),
+      c("details", "json"),
     ],
   },
   activityEntries: {

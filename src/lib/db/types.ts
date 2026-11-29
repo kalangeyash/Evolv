@@ -157,6 +157,46 @@ export interface DailyImport extends Timestamps {
   status: "active" | "replaced";
   replacedById: string | null;
   mode: "new" | "replace" | "merge";
+  /** The report's own analysis (JSON reports). Absent for text reports and older rows. */
+  details?: ImportDetails | null;
+}
+
+export interface Range {
+  min: number | null;
+  max: number | null;
+}
+
+/** One row of the report's per-meal table for the whole day. */
+export interface MealRow extends NutrientValues {
+  entryNumber: number | null;
+  mealCategory: MealCategory | null;
+  meal: string;
+  time: string | null;
+}
+
+/** What a structured report says beyond the records EVOLV stores. Reference only. */
+export interface ImportDetails {
+  dayLabel: string | null;
+  reportTime: string | null;
+  /** Consumed − target as the report states it: negative = under target, positive = over. */
+  variance: NutrientValues | null;
+  mealRows: MealRow[];
+  weighIn: {
+    previousKg: number | null;
+    previousDate: ISODate | null;
+    baselineKg: number | null;
+    deltaFromPreviousKg: number | null;
+    deltaFromBaselineKg: number | null;
+  } | null;
+  energy: {
+    bmrKcal: Range | null;
+    tdeeKcal: Range | null;
+    netKcal: Range | null;
+    balanceType: "deficit" | "surplus" | "maintenance" | null;
+  } | null;
+  awards: string[];
+  insights: { strengths: string[]; watchouts: string[]; nextSteps: string[] };
+  clarificationQuestion: string | null;
 }
 
 /**
@@ -201,6 +241,24 @@ export interface FoodEntry extends Timestamps, NutrientValues {
   /** Snapshot of values as first recorded, kept when a record is corrected. */
   original: Partial<FoodEntry> | null;
   notes: string | null;
+  /** Food breakdown from a structured report. Absent for manual and text-imported entries. */
+  details?: FoodDetails | null;
+}
+
+export type FiberLevel = "high" | "moderate" | "low";
+
+export interface FoodItem extends NutrientValues {
+  name: string;
+  brand: string | null;
+  portion: string | null;
+  weightG: number | null;
+}
+
+export interface FoodDetails {
+  items: FoodItem[];
+  proteinRich: boolean | null;
+  fiberLevel: FiberLevel | null;
+  assumptions: string[];
 }
 
 /* ---------------------------------------------------------------- activity */

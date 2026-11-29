@@ -108,6 +108,14 @@ export async function checkDuplicates(report: ParsedReport, rawText: string): Pr
   };
 }
 
+/**
+ * One import in full: raw text and the report's analysis (details). Read with
+ * select * so it also works before the details column exists.
+ */
+export async function getImport(importId: string): Promise<DailyImport | null> {
+  return selectById<DailyImport>("dailyImports", importId);
+}
+
 /** The original pasted text of an import, kept verbatim for audit. */
 export async function getImportRawText(importId: string): Promise<string | null> {
   const row = await selectById<DailyImport>("dailyImports", importId);
@@ -251,6 +259,7 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
     status: "active",
     replacedById: null,
     mode,
+    details: report.details ?? null,
     createdAt: now,
     updatedAt: now,
   };

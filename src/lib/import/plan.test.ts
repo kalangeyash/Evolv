@@ -85,10 +85,37 @@ describe("planFood for JSON reports", () => {
     expect(plan.map((p) => p.action.kind)).toEqual(["insert"]);
   });
 
+  it("updates when only the food breakdown changed", () => {
+    const details = { items: [], proteinRich: true, fiberLevel: "high" as const, assumptions: [] };
+    const plan = planFood({ entries: [parsed(1, { details })], existing: [stored(1)], mode: "merge", byEntryNumber: true });
+    expect(plan[0].action).toMatchObject({ kind: "update", changed: ["details"] });
+    const same = planFood({ entries: [parsed(1, { details })], existing: [stored(1, { details: { fiberLevel: "high", assumptions: [], proteinRich: true, items: [] } })], mode: "merge", byEntryNumber: true });
+    expect(same[0].action.kind).toBe("same");
+  });
+
   it("projects the day's food after the plan", () => {
     const existing = [stored(1), stored(2, { id: "f2", calories: 500 })];
     const plan = planFood({ entries: [parsed(1, { calories: 360 }), parsed(3, { mealName: "Banana", calories: 105 })], existing, mode: "merge", byEntryNumber: true });
     expect(projectDay(existing, plan).map((e) => e.calories)).toEqual([360, 500, 105]);
+  });
+});
+
+describe("day-table rows", () => {
+  const row = (n: number, over: Partial<ParsedEntry> = {}) => parsed(n, { fromSummary: true, mealName: "Lunch", time: "13:00", ...over });
+
+  it("fill a meal the day does not hold", () => {
+    expect(planFood({ entries: [row(2)], existing: [stored(1)], mode: "merge", byEntryNumber: true })[0].action.kind).toBe("insert");
+  });
+
+  it("never add or update a meal the day already holds, by number, time or name", () => {
+    const existing = [stored(2, { id: "a", mealName: "Dal rice", time: "13:30" }), stored(null, { id: "b", source: "manual", mealName: "Banana", time: "17:00" })];
+    const kinds = planFood({
+      entries: [row(2, { calories: 999 }), row(5, { time: "17:00", mealName: "Fruit" }), row(6, { time: "20:00", mealName: "banana" })],
+      existing,
+      mode: "merge",
+      byEntryNumber: true,
+    }).map((p) => p.action.kind);
+    expect(kinds).toEqual(["in-day", "in-day", "in-day"]);
   });
 });
 

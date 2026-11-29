@@ -1,5 +1,5 @@
 /**
- * Structured Gemini reports (schema "evolv.v1").
+ * Structured Gemini reports (schema "evolv.v2"; "evolv.v1" is still read).
  *
  * Gemini ends each reply with one JSON block describing what that message
  * logged. This module finds the block(s) in the pasted text, reads them
@@ -10,10 +10,22 @@
  * Several blocks for the same day can be pasted at once; later blocks win
  * (entries by entry_number, sections by latest non-empty value).
  */
-import type { MealCategory, MeasurementKey, NutrientKey, NutrientValues, WorkoutType } from "@/lib/db/types";
+import type {
+  FiberLevel,
+  FoodDetails,
+  FoodItem,
+  ImportDetails,
+  MealCategory,
+  MealRow,
+  MeasurementKey,
+  NutrientKey,
+  NutrientValues,
+  Range,
+  WorkoutType,
+} from "@/lib/db/types";
 import { MEAL_CATEGORIES, NUTRIENT_KEYS, WORKOUT_TYPES } from "@/lib/db/types";
 import { isISODate } from "@/lib/utils/dates";
-import { WEEKDAYS, parseDateText, parseNumber, parseTimeText, round1 } from "./text";
+import { WEEKDAYS, parseDateText, parseNumber, parseTimeText, round1, toNumber } from "./text";
 import { detectBrand, inferMealCategory, inferWorkoutType } from "./labels";
 import {
   emptyNutrients,
@@ -28,8 +40,9 @@ import {
   type ReportExtras,
 } from "./normalize";
 
-export const JSON_SCHEMA_ID = "evolv.v1";
-export const JSON_PARSER_VERSION = "json-1.0.0";
+export const JSON_SCHEMA_ID = "evolv.v2";
+export const SUPPORTED_SCHEMAS = ["evolv.v1", "evolv.v2"];
+export const JSON_PARSER_VERSION = "json-2.0.0";
 
 export const REPORT_TYPES = ["meal_log", "meal_update", "weigh_in", "activity_update", "end_of_day_report", "advice_only"] as const;
 
@@ -37,9 +50,9 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const KNOWN_KEYS = new Set([
-  "schema", "report_type", "date", "time", "timezone", "goal", "height_cm", "entries", "day_totals", "weight",
+  "schema", "report_type", "date", "time", "day_label", "timezone", "goal", "height_cm", "entries", "day_totals", "weight",
   "body_measurements", "activity", "workouts", "energy_balance", "hydration_ml", "sleep", "wellness", "supplements",
-  "notes", "next_steps", "uncertainties", "clarification_question",
+  "insights", "notes", "next_steps", "uncertainties", "clarification_question",
 ]);
 
 /* -------------------------------------------------------------- detection */
@@ -109,6 +122,16 @@ const entryKey = (e: unknown, i: number) => (isObj(e) && e.entry_number != null 
 const hasContent = (v: unknown): boolean =>
   v !== null && v !== undefined && (!isObj(v) || Object.values(v).some(hasContent)) && (!Array.isArray(v) || v.length > 0);
 
+function dedupe<T>(list: T[]): T[] {
+  const seen = new Set<string>();
+  return list.filter((x) => {
+    const key = JSON.stringify(x).toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** Fold several blocks for one day into one, later blocks winning. */
 function foldBlocks(blocks: Obj[]): Obj {
   if (blocks.length === 1) return blocks[0];
@@ -125,15 +148,7 @@ function foldBlocks(blocks: Obj[]): Obj {
     }
   }
   out.entries = [...entries.values()];
-  for (const [k, list] of Object.entries(lists)) {
-    const seen = new Set<string>();
-    out[k] = list.filter((x) => {
-      const key = JSON.stringify(x).toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }
+  for (const [k, list] of Object.entries(lists)) out[k] = dedupe(list);
   // A meal_log among the blocks means new food is being added, whatever the last block was.
   if (blocks.some((b) => b.report_type === "meal_log") && out.report_type === "meal_update") out.report_type = "meal_log";
   return out;
@@ -202,19 +217,73 @@ function readTime(v: unknown, label: string, ctx: Ctx): string | null {
   return null;
 }
 
+function readDate(v: unknown): string | null {
+  const s = readText(v);
+  if (!s) return null;
+  if (isISODate(s)) return s;
+  return parseDateText(s, new Date().getFullYear())?.iso ?? null;
+}
+
 function readStrings(v: unknown): string[] {
   if (typeof v === "string") return readText(v) ? [readText(v)!] : [];
   if (!Array.isArray(v)) return [];
   return v.map((x) => readText(x)).filter((x): x is string => !!x);
 }
 
-function readNutrients(src: unknown, label: string, ctx: Ctx): { values: NutrientValues; approximate: NutrientKey[] } {
+function readBool(v: unknown): boolean | null {
+  if (typeof v === "boolean") return v;
+  const s = readText(v)?.toLowerCase();
+  if (!s) return null;
+  if (/^(yes|true|y|high)$/.test(s)) return true;
+  if (/^(no|false|n|low)$/.test(s)) return false;
+  return null;
+}
+
+/** "High" | "Yes" → high; "Moderate" | "Moderately" → moderate; "Low" | "No" → low. */
+function readFiberLevel(v: unknown): FiberLevel | null {
+  const s = readText(v)?.toLowerCase();
+  if (!s) return null;
+  if (/^(high|yes|rich|good)/.test(s)) return "high";
+  if (/^(moderate|medium|some)/.test(s)) return "moderate";
+  if (/^(low|no|none|poor)/.test(s)) return "low";
+  return null;
+}
+
+/** Signed version of the lenient reader for variances and deltas ("-0.8", "+120"). */
+const signed = (v: unknown, label: string, ctx: Ctx) => num(v, label, ctx, { allowNegative: true });
+
+/** { min, max } | number | "~2,600–2,700 kcal" → Range. */
+function readRange(v: unknown, label: string, ctx: Ctx, allowNegative = false): Range | null {
+  if (v === null || v === undefined || v === "") return null;
+  if (isObj(v)) {
+    const r = { min: num(v.min, `${label} min`, ctx, { allowNegative, int: true }), max: num(v.max, `${label} max`, ctx, { allowNegative, int: true }) };
+    if (r.min === null && r.max === null) return null;
+    return { min: r.min ?? r.max, max: r.max ?? r.min };
+  }
+  if (typeof v === "number") return Number.isFinite(v) ? { min: Math.round(v), max: Math.round(v) } : null;
+  if (typeof v === "string") {
+    const neg = /^\s*[-−]/.test(v);
+    const m = /(\d[\d,]*(?:\.\d+)?)\s*(?:-|–|to)\s*[-−]?\s*(\d[\d,]*(?:\.\d+)?)/.exec(v);
+    if (m) {
+      const a = toNumber(m[1]) * (neg ? -1 : 1);
+      const b = toNumber(m[2]) * (neg ? -1 : 1);
+      return { min: Math.round(Math.min(a, b)), max: Math.round(Math.max(a, b)) };
+    }
+    const one = num(v, label, ctx, { allowNegative, int: true });
+    return one === null ? null : { min: one, max: one };
+  }
+  return null;
+}
+
+const mid = (r: Range | null) => (r && r.min !== null && r.max !== null ? Math.round((r.min + r.max) / 2) : null);
+
+function readNutrients(src: unknown, label: string, ctx: Ctx, allowNegative = false): { values: NutrientValues; approximate: NutrientKey[] } {
   const values = emptyNutrients();
   const approximate: NutrientKey[] = [];
   if (!isObj(src)) return { values, approximate };
   for (const k of NUTRIENT_KEYS) {
     const raw = src[k] ?? src[k === "calories" ? "calories_kcal" : `${k}_g`];
-    const r = readNum(raw, `${label} ${k}`, ctx, { int: k === "calories" });
+    const r = readNum(raw, `${label} ${k}`, ctx, { int: k === "calories", allowNegative });
     values[k] = r.value;
     if (r.approximate) approximate.push(k);
   }
@@ -231,19 +300,17 @@ function readMealCategory(v: unknown, label: string | null, time: string | null,
   return inferred;
 }
 
-function itemLine(it: Obj, ctx: Ctx): string | null {
-  const name = readText(it.name);
+function readItem(it: Obj, ctx: Ctx): FoodItem | null {
+  const name = readText(it.name, 300);
   if (!name) return null;
-  const meta = [readText(it.brand), readText(it.portion ?? it.portion_text)].filter(Boolean).join(", ");
   const { values } = readNutrients(it, `Item “${name}”`, ctx);
-  const parts = [
-    values.calories !== null ? `${values.calories} kcal` : null,
-    values.protein !== null ? `P ${values.protein} g` : null,
-    values.carbs !== null ? `C ${values.carbs} g` : null,
-    values.fat !== null ? `F ${values.fat} g` : null,
-    values.fiber !== null ? `Fiber ${values.fiber} g` : null,
-  ].filter(Boolean);
-  return `${name}${meta ? ` (${meta})` : ""}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+  return {
+    name,
+    brand: readText(it.brand, 100),
+    portion: readText(it.portion ?? it.portion_text, 200),
+    weightG: num(it.weight_g ?? it.estimated_weight_g_or_ml, `Item “${name}” weight`, ctx, { max: 20000 }),
+    ...values,
+  };
 }
 
 function readEntry(src: unknown, i: number, reportTime: string | null): ParsedEntry | null {
@@ -253,13 +320,13 @@ function readEntry(src: unknown, i: number, reportTime: string | null): ParsedEn
   const time = readTime(src.time, `Entry ${entryNumber ?? i + 1}`, ctx) ?? reportTime;
   const mealLabel = readText(src.meal_label ?? src.meal_slot, 100);
   const mealCategory = readMealCategory(src.meal_category ?? src.meal_slot, mealLabel, time, ctx.issues);
-  const items = (Array.isArray(src.items) ? src.items : []).filter(isObj);
+  const items = (Array.isArray(src.items) ? src.items : []).filter(isObj).map((it) => readItem(it, ctx)).filter((x): x is FoodItem => !!x);
   let mealName = readText(src.meal_name ?? src.meal_title ?? src.name, 300);
   let description = readText(src.description);
   const quantity = readText(src.quantity ?? src.portion, 200);
   const label = `Entry ${entryNumber ?? i + 1}${mealName ? ` (${mealName})` : ""}`;
 
-  // Nutrients sit on the entry; older layouts nest them under "nutrition".
+  // Nutrients sit on the entry; Gemini's original layout nests them under "nutrition".
   const flat = readNutrients(src, label, ctx);
   const nested = readNutrients(src.nutrition, label, ctx);
   const values = emptyNutrients();
@@ -269,22 +336,31 @@ function readEntry(src: unknown, i: number, reportTime: string | null): ParsedEn
     (k) => values[k] !== null && (approxList.includes(k) || flat.approximate.includes(k) || nested.approximate.includes(k)),
   );
 
-  const itemNames = items.map((it) => readText(it.name)).filter((x): x is string => !!x);
-  if (!mealName && itemNames.length) mealName = itemNames.join(" + ").slice(0, 300);
-  if (!description && itemNames.length > 1) description = itemNames.join(", ");
+  if (!mealName && items.length) mealName = items.map((it) => it.name).join(" + ").slice(0, 300);
+  if (!description && items.length > 1) description = items.map((it) => it.name).join(", ");
   if (!mealName && mealLabel) {
     mealName = mealLabel;
     ctx.issues.push({ level: "warning", field: "mealName", message: "No meal name was given; the meal label is used." });
   }
 
-  const noteParts: string[] = [];
-  const lines = items.map((it) => itemLine(it, ctx)).filter((x): x is string => !!x);
-  if (lines.length) noteParts.push(`Items: ${lines.join("; ")}`);
-  const assumptions = readStrings(src.assumptions);
-  if (assumptions.length) noteParts.push(`Assumptions: ${assumptions.join("; ")}`);
+  const details: FoodDetails = {
+    items,
+    proteinRich: readBool(src.is_protein_rich),
+    fiberLevel: readFiberLevel(src.fiber_level),
+    assumptions: readStrings(src.assumptions),
+  };
+  const hasDetails = items.length > 0 || details.proteinRich !== null || details.fiberLevel !== null || details.assumptions.length > 0;
+
+  // Items should add up to the entry; a large gap usually means a missing or double-counted item.
+  if (items.length && values.calories !== null && items.every((it) => it.calories !== null)) {
+    const sum = items.reduce((s, it) => s + (it.calories ?? 0), 0);
+    if (Math.abs(sum - values.calories) > Math.max(30, values.calories * 0.1)) {
+      ctx.issues.push({ level: "warning", message: `Items add up to ${Math.round(sum)} kcal, but the entry lists ${values.calories} kcal.` });
+    }
+  }
 
   const score = num(src.food_score ?? src.health_score, `${label} food score`, ctx, { min: 0, max: 100 });
-  const brand = readText(src.brand, 100) ?? items.map((it) => readText(it.brand, 100)).find(Boolean) ?? detectBrand(mealName, description, quantity);
+  const brand = readText(src.brand, 100) ?? items.map((it) => it.brand).find(Boolean) ?? detectBrand(mealName, description, quantity);
 
   const missing = NUTRIENT_KEYS.filter((k) => values[k] === null);
   if (!mealName) ctx.issues.push({ level: "error", field: "mealName", message: "This entry has no meal name. Add one or exclude the entry." });
@@ -317,15 +393,72 @@ function readEntry(src: unknown, i: number, reportTime: string | null): ParsedEn
     missingFields: missing,
     reportedUnavailable: [],
     issues: ctx.issues,
-    notes: noteParts.length ? noteParts.join("\n") : null,
+    notes: null,
+    details: hasDetails ? details : null,
   };
+}
+
+function readMealRows(src: unknown, ctx: Ctx): MealRow[] {
+  if (!Array.isArray(src)) return [];
+  return src.filter(isObj).flatMap((r) => {
+    const meal = readText(r.meal_name ?? r.meal, 300);
+    if (!meal) return [];
+    const time = readTime(r.time ?? r.time_ist, `Meal row “${meal}”`, ctx);
+    return [{
+      entryNumber: num(r.entry_number, "Meal row entry number", ctx, { int: true, min: 1 }),
+      mealCategory: r.meal_category ? readMealCategory(r.meal_category, meal, time, []) : null,
+      meal,
+      time,
+      ...readNutrients(r, `Meal row “${meal}”`, ctx).values,
+    }];
+  });
+}
+
+/**
+ * Rows of the day table for meals this reply does not detail. They let an
+ * end-of-day report fill meals whose own reply was never imported.
+ */
+function summaryEntries(rows: MealRow[], entries: ParsedEntry[]): ParsedEntry[] {
+  const detailed = new Set(entries.map((e) => e.entryNumber).filter((n) => n !== null));
+  return rows
+    .filter((r) => r.entryNumber !== null && !detailed.has(r.entryNumber))
+    .map((r, i) => {
+      const hasValues = NUTRIENT_KEYS.some((k) => r[k] !== null);
+      const mealCategory = r.mealCategory ?? inferMealCategory(r.meal, r.time);
+      return {
+        key: `s${i}`,
+        include: hasValues,
+        entryNumber: r.entryNumber,
+        time: r.time,
+        mealCategory,
+        mealLabel: null,
+        mealName: r.meal,
+        description: null,
+        quantity: null,
+        brand: detectBrand(r.meal),
+        calories: r.calories,
+        protein: r.protein,
+        carbs: r.carbs,
+        fat: r.fat,
+        fiber: r.fiber,
+        foodScore: null,
+        foodScoreScale: null,
+        approximateFields: [],
+        missingFields: NUTRIENT_KEYS.filter((k) => r[k] === null),
+        reportedUnavailable: [],
+        issues: hasValues ? [] : [{ level: "info" as const, message: "This day-table row has no values, so it is left out." }],
+        notes: null,
+        details: null,
+        fromSummary: true,
+      };
+    });
 }
 
 /* ------------------------------------------------------- other sections */
 
 function readActivity(src: unknown, ctx: Ctx): ParsedActivity | null {
   if (!isObj(src)) return null;
-  // Accept both the flat layout and { actual, goal } pairs.
+  // Accept both the flat layout and Gemini's original { actual, goal } pairs.
   const pair = (flat: string, goal: string, nested: string): [unknown, unknown] => {
     const n = src[nested];
     if (isObj(n)) return [n.actual, n.goal];
@@ -370,15 +503,13 @@ function readWorkouts(src: unknown, ctx: Ctx): ParsedWorkout[] {
         })),
       }))
       .filter((ex) => ex.name);
-    const durationMin = num(w.duration_min, `${name} duration`, ctx, { max: 1440 });
-    const distanceKm = num(w.distance_km, `${name} distance`, ctx, { max: 500 });
     return {
       key: `w${i}`,
       include: true,
       name,
       type: readWorkoutType(w.type, name, ctx),
-      durationMin,
-      distanceKm,
+      durationMin: num(w.duration_min, `${name} duration`, ctx, { max: 1440 }),
+      distanceKm: num(w.distance_km, `${name} distance`, ctx, { max: 500 }),
       calories: num(w.calories ?? w.calories_kcal, `${name} calories`, ctx, { int: true }),
       avgHeartRate: num(w.avg_heart_rate, `${name} heart rate`, ctx, { int: true, min: 20, max: 250 }),
       raw: JSON.stringify(w),
@@ -453,6 +584,34 @@ function readSupplements(src: unknown, ctx: Ctx): ReportExtras["supplements"] {
     .filter((s): s is { name: string; dose: string | null; time: string | null } => !!s?.name);
 }
 
+function readEnergy(src: unknown, ctx: Ctx): { details: ImportDetails["energy"]; text: string | null; netKcal: number | null } {
+  if (!isObj(src)) return { details: null, text: null, netKcal: null };
+  const bmrKcal = readRange(src.bmr_kcal ?? src.estimated_bmr_kcal_range, "BMR", ctx);
+  const tdeeKcal = readRange(src.tdee_kcal ?? src.estimated_tdee_kcal_range ?? src.estimated_tdee_kcal, "TDEE", ctx);
+  let netKcal = readRange(src.net_kcal ?? src.estimated_net_balance_kcal_range, "Net balance", ctx, true);
+  const typeRaw = readText(src.balance_type ?? (isObj(src.estimated_net_balance_kcal_range) ? src.estimated_net_balance_kcal_range.balance_type : null))?.toLowerCase() ?? null;
+  let balanceType: "deficit" | "surplus" | "maintenance" | null =
+    typeRaw === "deficit" || typeRaw === "surplus" || typeRaw === "maintenance" ? typeRaw : null;
+  // A deficit is negative. Gemini sometimes gives the size of the deficit as positive numbers.
+  if (netKcal && balanceType === "deficit" && (netKcal.min ?? 0) >= 0 && (netKcal.max ?? 0) > 0) {
+    netKcal = { min: -(netKcal.max ?? 0), max: -(netKcal.min ?? 0) };
+  }
+  const net = mid(netKcal);
+  if (!balanceType && net !== null) balanceType = net < -50 ? "deficit" : net > 50 ? "surplus" : "maintenance";
+  const fmtRange = (r: Range | null) => (r ? (r.min === r.max ? `${r.min}` : `${r.min} to ${r.max}`) : null);
+  const text =
+    readText(src.text) ??
+    ([
+      netKcal ? `Net ${fmtRange(netKcal)} kcal${balanceType ? ` (${balanceType})` : ""}` : null,
+      tdeeKcal ? `TDEE ${fmtRange(tdeeKcal)} kcal` : null,
+      bmrKcal ? `BMR ${fmtRange(bmrKcal)} kcal` : null,
+    ]
+      .filter(Boolean)
+      .join(", ") || null);
+  const details = bmrKcal || tdeeKcal || netKcal || balanceType ? { bmrKcal, tdeeKcal, netKcal, balanceType } : null;
+  return { details, text, netKcal: net };
+}
+
 /* ------------------------------------------------------------------- main */
 
 export function parseJsonReport(text: string, opts: NormalizeOptions = {}): ParsedReport {
@@ -470,8 +629,8 @@ export function parseJsonReport(text: string, opts: NormalizeOptions = {}): Pars
   const ctx: Ctx = { issues };
 
   const schema = readText(src.schema);
-  if (blocks.length && schema && schema.toLowerCase() !== JSON_SCHEMA_ID) {
-    issues.push({ level: "warning", message: `Schema “${schema}” is not ${JSON_SCHEMA_ID}; fields EVOLV does not know are ignored.` });
+  if (blocks.length && schema && !SUPPORTED_SCHEMAS.includes(schema.toLowerCase())) {
+    issues.push({ level: "warning", message: `Schema “${schema}” is not ${SUPPORTED_SCHEMAS.join(" or ")}; fields EVOLV does not know are ignored.` });
   }
   const reportTypeRaw = readText(src.report_type);
   const reportType = reportTypeRaw && (REPORT_TYPES as readonly string[]).includes(reportTypeRaw) ? reportTypeRaw : reportTypeRaw ? "other" : null;
@@ -498,31 +657,44 @@ export function parseJsonReport(text: string, opts: NormalizeOptions = {}): Pars
   // ---- weight: only a real weigh-in counts
   let weightKg: number | null = null;
   let weightTime: string | null = null;
+  let weighIn: ImportDetails["weighIn"] = null;
   if (isObj(src.weight)) {
-    const w = num(src.weight.weight_kg, "Weight", ctx, { min: 20, max: 400 });
-    if (w !== null && src.weight.measured_today === false) {
-      issues.push({ level: "info", field: "weight", message: `Gemini marked ${w} kg as not measured today, so it is not offered as a weigh-in.` });
+    const w = src.weight;
+    const kg = num(w.weight_kg ?? w.current_weight_kg, "Weight", ctx, { min: 20, max: 400 });
+    if (kg !== null && w.measured_today === false) {
+      issues.push({ level: "info", field: "weight", message: `Gemini marked ${kg} kg as not measured today, so it is not offered as a weigh-in.` });
     } else {
-      weightKg = w;
-      weightTime = readTime(src.weight.time, "Weigh-in time", ctx);
+      weightKg = kg;
+      weightTime = readTime(w.time, "Weigh-in time", ctx);
     }
+    weighIn = {
+      previousKg: num(w.previous_weight_kg, "Previous weight", ctx, { min: 20, max: 400 }),
+      previousDate: readDate(w.previous_date),
+      baselineKg: num(w.baseline_weight_kg, "Baseline weight", ctx, { min: 20, max: 400 }),
+      deltaFromPreviousKg: signed(w.delta_from_previous_kg, "Change from previous weight", ctx),
+      deltaFromBaselineKg: signed(w.delta_from_baseline_kg, "Change from baseline weight", ctx),
+    };
+    if (Object.values(weighIn).every((v) => v === null)) weighIn = null;
   } else if (typeof src.weight === "number" || typeof src.weight === "string") {
     weightKg = num(src.weight, "Weight", ctx, { min: 20, max: 400 });
   }
 
-  // ---- entries
-  const entries = (Array.isArray(src.entries) ? src.entries : [])
+  // ---- entries, plus day-table meals this reply does not detail
+  const detailed = (Array.isArray(src.entries) ? src.entries : [])
     .map((e, i) => readEntry(e, i, reportTime))
     .filter((e): e is ParsedEntry => !!e);
-  const numbers = entries.map((e) => e.entryNumber).filter((n): n is number => n !== null);
+  const numbers = detailed.map((e) => e.entryNumber).filter((n): n is number => n !== null);
   if (new Set(numbers).size !== numbers.length) {
     issues.push({ level: "warning", message: "Two entries share an entry_number; only one of them can be updated by later corrections." });
   }
+  const totals = isObj(src.day_totals) ? src.day_totals : {};
+  const mealRows = readMealRows(totals.meal_rows, ctx);
+  const entries = [...detailed, ...summaryEntries(mealRows, detailed)];
 
   // ---- totals (Gemini's running total for the whole day)
-  const totals = isObj(src.day_totals) ? src.day_totals : {};
   const reportedTotals = readNutrients(totals.consumed, "Day total", ctx).values;
   const reportedTargets = readNutrients(totals.targets, "Target", ctx).values;
+  const variance = readNutrients(totals.variance ?? totals.remaining_or_variance, "Variance", ctx, true).values;
   // "0 kcal from 0 entries" means nothing was logged, not that zero was eaten.
   const entriesCount = num(totals.entries_count, "Entry count", ctx, { int: true });
   if (entriesCount === 0 || (!entries.length && NUTRIENT_KEYS.every((k) => !reportedTotals[k]))) {
@@ -530,19 +702,20 @@ export function parseJsonReport(text: string, opts: NormalizeOptions = {}): Pars
   }
 
   // ---- energy balance
-  const eb = isObj(src.energy_balance) ? src.energy_balance : {};
-  const netKcal = num(eb.net_kcal, "Net energy balance", ctx, { int: true, allowNegative: true });
-  const tdee = num(eb.estimated_tdee_kcal, "Estimated TDEE", ctx, { int: true, max: 10000 });
-  const ebText =
-    readText(eb.text) ??
-    (netKcal !== null || tdee !== null
-      ? [netKcal !== null ? `Net ${netKcal > 0 ? "+" : ""}${netKcal} kcal (${netKcal < 0 ? "deficit" : netKcal > 0 ? "surplus" : "maintenance"})` : null, tdee !== null ? `TDEE ~${tdee} kcal` : null]
-          .filter(Boolean)
-          .join(", ")
-      : null);
+  const energy = readEnergy(src.energy_balance, ctx);
 
-  // ---- notes
-  const notes = [...readStrings(src.notes), ...readStrings(src.next_steps).map((s) => `Next: ${s}`)];
+  // ---- Apple Watch awards
+  const activitySrc = isObj(src.activity) ? src.activity : null;
+  const awards = readStrings(activitySrc?.awards);
+
+  // ---- insights and notes
+  const insightsSrc = isObj(src.insights) ? src.insights : {};
+  const insights = {
+    strengths: readStrings(insightsSrc.strengths),
+    watchouts: readStrings(insightsSrc.watchouts ?? insightsSrc.watchouts_and_adjustments),
+    nextSteps: dedupe([...readStrings(insightsSrc.next_steps ?? insightsSrc.next_meal_or_day_recommendations), ...readStrings(src.next_steps)]),
+  };
+  const notes = readStrings(src.notes);
   const uncertainties = readStrings(src.uncertainties);
   const clarificationQuestion = readText(src.clarification_question);
   if (clarificationQuestion) {
@@ -557,7 +730,17 @@ export function parseJsonReport(text: string, opts: NormalizeOptions = {}): Pars
     sleep: readSleep(src.sleep, date, timezone, ctx),
     wellness: readWellness(src.wellness, ctx),
     supplements: readSupplements(src.supplements, ctx),
-    estimatedTdeeKcal: tdee,
+  };
+
+  const details: ImportDetails = {
+    dayLabel: readText(src.day_label, 100),
+    reportTime,
+    variance: NUTRIENT_KEYS.some((k) => variance[k] !== null) ? variance : null,
+    mealRows,
+    weighIn,
+    energy: energy.details,
+    awards,
+    insights,
     clarificationQuestion,
   };
 
@@ -580,8 +763,8 @@ export function parseJsonReport(text: string, opts: NormalizeOptions = {}): Pars
     reportedTargets,
     activity: readActivity(src.activity, ctx),
     workouts: readWorkouts(src.workouts, ctx),
-    energyBalanceText: ebText,
-    energyBalanceKcal: netKcal,
+    energyBalanceText: energy.text,
+    energyBalanceKcal: energy.netKcal,
     notes,
     uncertainties,
     ignored,
@@ -591,6 +774,7 @@ export function parseJsonReport(text: string, opts: NormalizeOptions = {}): Pars
     reportType,
     totalsScope: "day",
     extras,
+    details,
   };
 }
 

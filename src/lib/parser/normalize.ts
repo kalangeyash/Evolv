@@ -6,6 +6,8 @@
  * preview can show it; values that cannot be read become null, never 0.
  */
 import type {
+  FoodDetails,
+  ImportDetails,
   MealCategory,
   MeasurementKey,
   NutrientKey,
@@ -58,8 +60,15 @@ export interface ParsedEntry extends NutrientValues {
   /** Nutrients the report explicitly marked as unavailable ("N/A"). */
   reportedUnavailable: NutrientKey[];
   issues: Issue[];
-  /** Item breakdown and assumptions (JSON reports); stored as the entry's notes. */
+  /** Free-text notes for the entry. */
   notes?: string | null;
+  /** Items, protein-rich, fiber level and assumptions (JSON reports). */
+  details?: FoodDetails | null;
+  /**
+   * Built from a row of the report's per-meal day table rather than a full
+   * entry. Saved only when the day does not already hold that meal.
+   */
+  fromSummary?: boolean;
 }
 
 export interface ParsedActivity {
@@ -105,8 +114,6 @@ export interface ReportExtras {
   sleep: { startAt: string | null; endAt: string | null; durationMin: number | null; quality: number | null } | null;
   wellness: { energy: number | null; mood: number | null; stress: number | null; soreness: number | null } | null;
   supplements: { name: string; dose: string | null; time: string | null }[];
-  estimatedTdeeKcal: number | null;
-  clarificationQuestion: string | null;
 }
 
 export interface ParsedReport {
@@ -134,6 +141,8 @@ export interface ParsedReport {
    */
   totalsScope?: "report" | "day";
   extras?: ReportExtras;
+  /** The report's own analysis, stored with the import for reference. */
+  details?: ImportDetails;
 }
 
 export interface NormalizeOptions {
