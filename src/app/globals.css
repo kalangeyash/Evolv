@@ -51,17 +51,40 @@
 
   --chart-grid: #e7e9e1;
   --chart-axis: #868d83;
+  --spark: #b9beb3;
   --shadow: 0 1px 2px rgb(20 24 18 / 0.06), 0 8px 24px -12px rgb(20 24 18 / 0.12);
+  --shadow-pop: 0 2px 6px rgb(20 24 18 / 0.08), 0 24px 48px -16px rgb(20 24 18 / 0.22);
+  --accent-wash: color-mix(in oklab, var(--accent) 30%, transparent);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 420ms;
+
+  /* Layering */
+  --z-header: 30;
+  --z-nav: 40;
+  --z-overlay: 50;
+  --z-toast: 60;
+
+  /* Layout */
+  --sidebar-w: 248px;
+  --sidebar-w-collapsed: 68px;
+  --content-max: 1320px;
+  --mobile-nav-h: 64px;
 }
 
 .dark {
   color-scheme: dark;
-  --bg: #101211;
-  --surface: #171a18;
-  --surface-2: #1d201e;
-  --surface-3: #242826;
-  --line: #2a2f2c;
-  --line-strong: #3a403c;
+  /* Near-black charcoal ladder. Series colours re-validated on --surface (#121413). */
+  --bg: #0b0c0b;
+  --surface: #121413;
+  --surface-2: #181a19;
+  --surface-3: #202321;
+  --line: #242826;
+  --line-strong: #343a36;
   --text: #eceee6;
   --muted: #a0a79c;
   --faint: #737a71;
@@ -89,9 +112,12 @@
   --warn-bg: #2c2412;
   --bad-bg: #2e1a17;
 
-  --chart-grid: #232725;
+  --chart-grid: #1d201e;
   --chart-axis: #737a71;
-  --shadow: 0 1px 0 rgb(255 255 255 / 0.02) inset, 0 12px 32px -18px rgb(0 0 0 / 0.7);
+  --spark: #4a504b;
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.025) inset, 0 12px 32px -18px rgb(0 0 0 / 0.75);
+  --shadow-pop: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 24px 60px -20px rgb(0 0 0 / 0.85);
+  --accent-wash: color-mix(in oklab, var(--accent) 12%, transparent);
 }
 
 @theme inline {
@@ -128,11 +154,61 @@
   --font-sans: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-bricolage), var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
 
+  --color-spark: var(--spark);
+  --color-accent-wash: var(--accent-wash);
+
+  /* Radius: restrained. Cards 12, controls 10, chips full. */
   --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
   --shadow-card: var(--shadow);
+  --shadow-pop: var(--shadow-pop);
+
+  /* Type scale (px): caption 11.5 · small 12.5 · body 14 · ui 15 · title 17 · h2 20 · h1 28 · metric 30 · hero 48 */
+  --text-caption: 11.5px;
+  --text-caption--line-height: 1rem;
+  --text-small: 12.5px;
+  --text-small--line-height: 1.15rem;
+  --text-body: 14px;
+  --text-body--line-height: 1.35rem;
+  --text-title: 17px;
+  --text-title--line-height: 1.5rem;
+  --text-h2: 20px;
+  --text-h2--line-height: 1.6rem;
+  --text-h1: 28px;
+  --text-h1--line-height: 2.1rem;
+  --text-metric: 30px;
+  --text-metric--line-height: 2.1rem;
+  --text-hero: 48px;
+  --text-hero--line-height: 1;
+
+  --animate-fade: fade var(--dur-base) var(--ease-out);
+  --animate-rise: rise var(--dur-slow) var(--ease-out) both;
+  --animate-sheet-up: sheet-up 260ms var(--ease-out);
+  --animate-sheet-left: sheet-left 240ms var(--ease-out);
+  --animate-pop: pop 160ms var(--ease-out);
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+@keyframes sheet-left {
+  from { transform: translateX(-100%); }
+  to { transform: none; }
+}
+@keyframes pop {
+  from { opacity: 0; transform: scale(0.97) translateY(-2px); }
+  to { opacity: 1; transform: none; }
 }
 
 @layer base {
@@ -182,6 +258,27 @@
   }
   .safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* Small uppercase section eyebrow used in the sidebar and section headers. */
+  .eyebrow {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  /* Interactive card lift: a border change, not a bounce. */
+  .hover-lift {
+    transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+  }
+  .hover-lift:hover {
+    border-color: var(--line-strong);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 }
 

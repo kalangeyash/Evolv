@@ -3,6 +3,8 @@ name: Deploy EVOLV to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -11,11 +13,11 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,16 +30,57 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+
+  # Auth, Row Level Security, transactions, sync, migration and backup tests
+  # run against a real (throwaway) Supabase stack inside the runner. They
+  # never touch the production project.
+  cloud-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start local Supabase (Docker)
+        run: pnpm exec supabase start
+      - run: pnpm test:cloud
+      - name: Stop Supabase
+        if: always()
+        run: pnpm exec supabase stop --no-backup
+
+  build:
+    needs: [checks, cloud-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Build static export
         run: pnpm build
         env:
           # Project pages live at https://<user>.github.io/<repo>/
           BASE_PATH: /${{ github.event.repository.name }}
+          # Public values only (safe in the browser because every table has RLS).
+          # Set them in Settings → Secrets and variables → Actions. Never use the secret key.
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          # Repository variable; set to "false" after creating the owner account.
+          NEXT_PUBLIC_EVOLV_ALLOW_SIGNUP: ${{ vars.NEXT_PUBLIC_EVOLV_ALLOW_SIGNUP || 'true' }}
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: out
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:

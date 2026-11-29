@@ -65,11 +65,17 @@ async function fromCache(request, url) {
   );
 }
 
+// Only this site's own static files are cached. Health data never is:
+// every database and auth request goes to the Supabase origin, which this
+// handler never touches, and any request carrying credentials or a query to
+// an API-like path is passed straight to the network.
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE + "/")) return;
+  if (request.headers.has("authorization") || request.headers.has("apikey")) return;
+  if (["/rest/v1/", "/auth/v1/", "/realtime/v1/", "/storage/v1/", "/functions/v1/"].some((p) => url.pathname.includes(p))) return;
 
   if (request.mode === "navigate") {
     // Network first so updates arrive promptly; cached shell when offline.
@@ -90,7 +96,8 @@ self.addEventListener("fetch", (event) => {
       (hit) =>
         hit ||
         fetch(request).then((res) => {
-          if (res.ok && res.type === "basic") caches.open(VERSION).then((c) => c.put(request, res.clone()));
+          const cc = res.headers.get("cache-control") || "";
+          if (res.ok && res.type === "basic" && !/no-store|private/.test(cc)) caches.open(VERSION).then((c) => c.put(request, res.clone()));
           return res;
         })
     )
@@ -98,5 +105,12 @@ self.addEventListener("fetch", (event) => {
 });
 `;
 writeFileSync(join(OUT, "sw.js"), sw);
+// A service worker with a syntax error silently disables offline support; fail the build instead.
+try {
+  new Function(sw);
+} catch (e) {
+  console.error(`generate-sw: generated sw.js does not parse: ${e.message}`);
+  process.exit(1);
+}
 writeFileSync(join(OUT, ".nojekyll"), "");
 console.log(`generate-sw: precached ${urls.length} URLs, version ${version}, base "${BASE || "/"}"`);

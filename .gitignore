@@ -47,3 +47,4 @@ next-env.d.ts
 # Real personal reports used by local-only tests (never committed)
 /src/test/fixtures/private/*
 !/src/test/fixtures/private/README.md
+!.env.example

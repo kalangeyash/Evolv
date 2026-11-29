@@ -1,34 +1,34 @@
 /**
- * Versioned JSON backups, validated restore, CSV exports and data clearing.
+ * Personal JSON backups, validated restore, CSV exports and data clearing —
+ * now for the cloud database.
  *
- * Restore is atomic: the backup is fully validated first, then every table
- * is cleared and refilled inside ONE IndexedDB transaction. If any write
- * fails, the transaction aborts and the existing data is left untouched.
+ * Do not rely on the database provider for backups: the Supabase Free Plan
+ * does not include automatic backups you can restore. The JSON file is your
+ * own complete copy.
+ *
+ * Restore is atomic: the file is fully validated first, then ONE database
+ * transaction deletes this account's records and inserts the backup's. If
+ * anything fails, the transaction rolls back and your current data stays.
  */
 import { z } from "zod";
-import { DB_SCHEMA_VERSION, getDb } from "@/lib/db/db";
-import { initialExercises, initialGoals, initialProfile, initialSettings } from "@/lib/db/seed";
+import { selectAll } from "@/lib/cloud/read";
+import { Tx } from "@/lib/cloud/tx";
+import { INSERT_ORDER, LEGACY_TABLE_NAMES, TABLES, TABLE_NAMES, type TableName } from "@/lib/cloud/tables";
+import { buildFreshAccountTx } from "@/lib/account/bootstrap";
+import { buildPlan, type MigrationPlan } from "@/lib/migration/plan";
+import { currentUserId } from "@/lib/migration/migrate";
+import { updateSettings } from "@/lib/db/repos";
+import type { ActivityEntry, BodyMeasurement, FoodEntry, WeightEntry, WorkoutExercise, WorkoutSession, WorkoutSet } from "@/lib/db/types";
 import { nowIso } from "@/lib/utils/ids";
 
-export const BACKUP_FORMAT = "evolv-backup";
-export const BACKUP_FORMAT_VERSION = 1;
+export { TABLE_NAMES };
+export type { TableName };
 
-export const TABLE_NAMES = [
-  "userProfiles",
-  "goalVersions",
-  "dailyImports",
-  "dailyNutritionSummaries",
-  "foodEntries",
-  "activityEntries",
-  "workoutSessions",
-  "workoutExercises",
-  "workoutSets",
-  "weightEntries",
-  "bodyMeasurements",
-  "exerciseLibrary",
-  "applicationSettings",
-] as const;
-export type TableName = (typeof TABLE_NAMES)[number];
+export const BACKUP_FORMAT = "evolv-backup";
+/** 1 = v1 IndexedDB backups (13 tables). 2 = cloud backups (19 tables, owner id). */
+export const BACKUP_FORMAT_VERSION = 2;
+/** Version of the cloud database schema (supabase/migrations). */
+export const CLOUD_SCHEMA_VERSION = 2;
 
 export interface BackupFile {
   format: typeof BACKUP_FORMAT;
@@ -36,45 +36,47 @@ export interface BackupFile {
   schemaVersion: number;
   appVersion: string;
   exportedAt: string;
-  counts: Record<TableName, number>;
-  data: Record<TableName, Record<string, unknown>[]>;
+  /** Account the backup was taken from (format 2+). */
+  ownerId?: string;
+  counts: Partial<Record<TableName, number>>;
+  data: Partial<Record<TableName, Record<string, unknown>[]>>;
 }
 
 /* ----------------------------------------------------------------- export */
 
 export async function createBackup(): Promise<BackupFile> {
-  const db = getDb();
-  const data = {} as BackupFile["data"];
-  const counts = {} as BackupFile["counts"];
-  await db.transaction("r", TABLE_NAMES.map((t) => db.table(t)), async () => {
-    for (const t of TABLE_NAMES) {
-      data[t] = await db.table(t).toArray();
-      counts[t] = data[t].length;
-    }
-  });
+  const ownerId = await currentUserId();
+  const data = {} as Record<TableName, Record<string, unknown>[]>;
+  const counts = {} as Record<TableName, number>;
+  for (const t of TABLE_NAMES) {
+    data[t] = await selectAll<Record<string, unknown>>(t);
+    counts[t] = data[t].length;
+  }
   return {
     format: BACKUP_FORMAT,
     formatVersion: BACKUP_FORMAT_VERSION,
-    schemaVersion: DB_SCHEMA_VERSION,
-    appVersion: process.env.NEXT_PUBLIC_APP_VERSION ?? "1.0.0",
+    schemaVersion: CLOUD_SCHEMA_VERSION,
+    appVersion: process.env.NEXT_PUBLIC_APP_VERSION ?? "2.0.0",
     exportedAt: nowIso(),
+    ownerId,
     counts,
     data,
   };
 }
 
 export async function markBackupTaken(at = nowIso()) {
-  await getDb().applicationSettings.update("app", { lastBackupAt: at, updatedAt: at });
+  await updateSettings({ lastBackupAt: at });
 }
 
 /* ------------------------------------------------------------- validation */
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be yyyy-MM-dd");
 const nullableNum = z.number().finite().nullable();
+const optNum = nullableNum.optional();
 const base = { id: z.string().min(1), createdAt: z.string(), updatedAt: z.string() };
 
 const schemas: Record<TableName, z.ZodTypeAny> = {
-  userProfiles: z.looseObject({ ...base, id: z.literal("primary"), heightCm: nullableNum }),
+  userProfiles: z.looseObject({ ...base, heightCm: nullableNum }),
   goalVersions: z.looseObject({
     ...base,
     effectiveFrom: isoDate,
@@ -106,7 +108,13 @@ const schemas: Record<TableName, z.ZodTypeAny> = {
   weightEntries: z.looseObject({ ...base, date: isoDate, weightKg: z.number().positive() }),
   bodyMeasurements: z.looseObject({ ...base, date: isoDate }),
   exerciseLibrary: z.looseObject({ ...base, name: z.string().min(1), muscleGroup: z.string() }),
-  applicationSettings: z.looseObject({ ...base, id: z.literal("app") }),
+  applicationSettings: z.looseObject({ ...base }),
+  hydrationEntries: z.looseObject({ ...base, date: isoDate, amountMl: z.number().positive() }),
+  sleepEntries: z.looseObject({ ...base, date: isoDate, durationMin: optNum }),
+  wellnessEntries: z.looseObject({ ...base, date: isoDate }),
+  supplementEntries: z.looseObject({ ...base, date: isoDate, name: z.string().min(1) }),
+  foodLibrary: z.looseObject({ ...base, name: z.string().min(1) }),
+  dailyNotes: z.looseObject({ ...base, date: isoDate, note: z.string() }),
 };
 
 export interface BackupValidation {
@@ -116,10 +124,16 @@ export interface BackupValidation {
   backup: BackupFile | null;
 }
 
+/** Largest backup accepted (also bounds what one restore transaction sends). */
+export const MAX_BACKUP_BYTES = 40 * 1024 * 1024;
+
 /** Parse and validate a backup file's text. Never touches the database. */
 export function validateBackupText(text: string): BackupValidation {
   const errors: string[] = [];
   const warnings: string[] = [];
+  if (text.length > MAX_BACKUP_BYTES) {
+    return { ok: false, errors: ["This file is larger than any EVOLV backup should be (over 40 MB)."], warnings, backup: null };
+  }
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -142,13 +156,14 @@ export function validateBackupText(text: string): BackupValidation {
   if (b.formatVersion > BACKUP_FORMAT_VERSION) {
     errors.push(`This backup was made by a newer version of EVOLV (format ${b.formatVersion}). Update EVOLV before restoring it.`);
   }
-  if (b.schemaVersion > DB_SCHEMA_VERSION) {
-    errors.push(`This backup uses database schema ${b.schemaVersion}, newer than this app (${DB_SCHEMA_VERSION}).`);
+  if (b.formatVersion >= 2 && b.schemaVersion > CLOUD_SCHEMA_VERSION) {
+    errors.push(`This backup uses database schema ${b.schemaVersion}, newer than this app (${CLOUD_SCHEMA_VERSION}).`);
   }
+  const required = b.formatVersion >= 2 ? TABLE_NAMES : LEGACY_TABLE_NAMES;
   for (const t of TABLE_NAMES) {
     const rows = b.data[t];
     if (rows === undefined) {
-      errors.push(`Missing table “${t}”.`);
+      if (required.includes(t)) errors.push(`Missing table “${t}”.`);
       continue;
     }
     const ids = new Set<string>();
@@ -169,55 +184,89 @@ export function validateBackupText(text: string): BackupValidation {
       errors.push(`${t}: header says ${b.counts[t]} records but the file contains ${rows.length}. The file may be truncated.`);
     }
   }
+  for (const key of Object.keys(b.data)) {
+    if (!(TABLE_NAMES as readonly string[]).includes(key)) warnings.push(`Ignoring unknown section “${key}”.`);
+  }
   if (!errors.length) {
-    const sessions = new Set(b.data.workoutSessions.map((s) => s.id as string));
-    const exercises = new Set(b.data.workoutExercises.map((e) => e.id as string));
-    for (const e of b.data.workoutExercises) {
+    const d = (t: TableName) => b.data[t] ?? [];
+    const sessions = new Set(d("workoutSessions").map((s) => s.id as string));
+    const exercises = new Set(d("workoutExercises").map((e) => e.id as string));
+    for (const e of d("workoutExercises")) {
       if (!sessions.has(e.sessionId as string)) errors.push(`Workout exercise ${e.id} refers to a missing session.`);
     }
-    for (const s of b.data.workoutSets) {
+    for (const s of d("workoutSets")) {
       if (!exercises.has(s.workoutExerciseId as string)) errors.push(`Workout set ${s.id} refers to a missing exercise.`);
     }
-    const imports = new Set(b.data.dailyImports.map((i) => i.id as string));
-    const dangling = b.data.foodEntries.filter((f) => f.importId && !imports.has(f.importId as string)).length;
-    if (dangling) warnings.push(`${dangling} food entr${dangling === 1 ? "y refers" : "ies refer"} to an import that is not in the backup; the entries will still be restored.`);
-    if (!b.data.userProfiles.length) errors.push("The backup has no profile record.");
-    if (!b.data.goalVersions.length) errors.push("The backup has no goal targets.");
-    if (!b.data.applicationSettings.length) errors.push("The backup has no settings record.");
+    const imports = new Set(d("dailyImports").map((i) => i.id as string));
+    const dangling = d("foodEntries").filter((f) => f.importId && !imports.has(f.importId as string)).length;
+    if (dangling) warnings.push(`${dangling} food entr${dangling === 1 ? "y refers" : "ies refer"} to an import that is not in the backup; the entries will be restored without that link.`);
+    if (d("userProfiles").length !== 1) errors.push("The backup must contain exactly one profile record.");
+    if (!d("goalVersions").length) errors.push("The backup has no goal targets.");
+    if (d("applicationSettings").length !== 1) errors.push("The backup must contain exactly one settings record.");
   }
   return { ok: errors.length === 0, errors: errors.slice(0, 30), warnings, backup: errors.length ? null : b };
 }
 
 /* ---------------------------------------------------------------- restore */
 
-/** Replace ALL data with the backup, atomically. Call only after validateBackupText succeeded. */
-export async function restoreBackup(backup: BackupFile): Promise<void> {
-  const db = getDb();
-  await db.transaction("rw", TABLE_NAMES.map((t) => db.table(t)), async () => {
-    for (const t of TABLE_NAMES) await db.table(t).clear();
-    for (const t of TABLE_NAMES) {
-      const rows = backup.data[t];
-      if (rows.length) await db.table(t).bulkAdd(rows);
-    }
-  });
+export interface RestorePreview {
+  plan: MigrationPlan;
+  /** The file came from a different account (or from v1): ids are re-issued for this account. */
+  foreign: boolean;
+  formatVersion: number;
 }
+
+export async function prepareRestore(backup: BackupFile): Promise<RestorePreview> {
+  const userId = await currentUserId();
+  const foreign = backup.formatVersion < 2 || !backup.ownerId || backup.ownerId !== userId;
+  // Restore replaces everything, so plan against an empty account.
+  const plan = await buildPlan(backup.data, {}, { userId, policy: "incoming", remapAll: foreign });
+  return { plan, foreign, formatVersion: backup.formatVersion };
+}
+
+export interface RestoreResult {
+  restored: Partial<Record<TableName, number>>;
+  idsReissued: boolean;
+  linksCleared: number;
+}
+
+/**
+ * Replace ALL of this account's data with the backup, atomically. Call only
+ * after validateBackupText succeeded and the user confirmed.
+ */
+export async function restoreBackup(backup: BackupFile): Promise<RestoreResult> {
+  const { plan, foreign } = await prepareRestore(backup);
+  const tx = new Tx();
+  for (const t of [...INSERT_ORDER].reverse()) tx.deleteAll(t);
+  // Upsert, not insert-or-skip: any row the database will not accept aborts
+  // the whole transaction, so a restore is never partial.
+  for (const t of INSERT_ORDER) tx.upsert(t, plan.data[t]);
+  const results = await tx.commit({ preserveTimestamps: true });
+  const restored: Partial<Record<TableName, number>> = {};
+  for (const t of INSERT_ORDER) {
+    const n = plan.data[t].length;
+    const written = results.filter((r) => r.op === "upsert" && r.table === tableSql(t)).reduce((s, r) => s + r.count, 0);
+    if (written !== n) throw new Error(`Restore check failed for ${t}: expected ${n}, wrote ${written}.`);
+    if (n) restored[t] = n;
+  }
+  return { restored, idsReissued: foreign, linksCleared: plan.danglingRefs.reduce((s, d) => s + d.count, 0) };
+}
+
+const tableSql = (t: TableName) => TABLES[t].sql;
 
 /* ------------------------------------------------------------------ clear */
 
 /**
- * Erase every record and restore default profile, targets, settings and
- * exercise library. Atomic: either everything is cleared or nothing is.
+ * Erase every record in this account and restore default profile, targets,
+ * settings and exercise library. Atomic: either everything is cleared or nothing is.
  */
 export async function clearAllData(): Promise<void> {
-  const db = getDb();
-  const now = nowIso();
-  await db.transaction("rw", TABLE_NAMES.map((t) => db.table(t)), async () => {
-    for (const t of TABLE_NAMES) await db.table(t).clear();
-    await db.userProfiles.add(initialProfile(now));
-    await db.goalVersions.add(initialGoals(now));
-    await db.applicationSettings.add(initialSettings(now));
-    await db.exerciseLibrary.bulkAdd(initialExercises(now));
-  });
+  const tx = new Tx();
+  for (const t of [...INSERT_ORDER].reverse()) tx.deleteAll(t);
+  const fresh = buildFreshAccountTx();
+  for (const op of fresh.ops) tx.ops.push(op);
+  for (const t of fresh.touched) tx.touched.add(t);
+  await tx.commit();
 }
 
 /* -------------------------------------------------------------------- CSV */
@@ -235,7 +284,7 @@ export function toCsv(headers: string[], rows: unknown[][]): string {
 }
 
 export async function foodCsv(): Promise<string> {
-  const rows = await getDb().foodEntries.orderBy("[date+order]").toArray();
+  const rows = await selectAll<FoodEntry>("foodEntries", { order: [["date", "asc"], ["order", "asc"]] });
   return toCsv(
     ["date", "time", "meal_category", "meal_label", "meal_name", "description", "quantity", "brand", "calories_kcal", "protein_g", "carbs_g", "fat_g", "fiber_g", "food_score", "food_score_scale", "approximate_fields", "source", "corrected", "corrected_fields"],
     rows.map((e) => [e.date, e.time, e.mealCategory, e.mealLabel, e.mealName, e.description, e.quantity, e.brand, e.calories, e.protein, e.carbs, e.fat, e.fiber, e.foodScore, e.foodScoreScale, e.approximateFields, e.source, e.corrected, e.correctedFields]),
@@ -243,12 +292,12 @@ export async function foodCsv(): Promise<string> {
 }
 
 export async function weightCsv(): Promise<string> {
-  const rows = await getDb().weightEntries.orderBy("date").toArray();
+  const rows = await selectAll<WeightEntry>("weightEntries", { order: [["date", "asc"]] });
   return toCsv(["date", "time", "weight_kg", "source", "note"], rows.map((w) => [w.date, w.time, w.weightKg, w.source, w.note]));
 }
 
 export async function measurementsCsv(): Promise<string> {
-  const rows = await getDb().bodyMeasurements.orderBy("date").toArray();
+  const rows = await selectAll<BodyMeasurement>("bodyMeasurements", { order: [["date", "asc"]] });
   return toCsv(
     ["date", "waist_cm", "chest_cm", "arm_cm", "thigh_cm", "hip_cm", "body_fat_pct", "source", "note"],
     rows.map((m) => [m.date, m.waistCm, m.chestCm, m.armCm, m.thighCm, m.hipCm, m.bodyFatPct, m.source, m.note]),
@@ -256,7 +305,7 @@ export async function measurementsCsv(): Promise<string> {
 }
 
 export async function activityCsv(): Promise<string> {
-  const rows = await getDb().activityEntries.orderBy("date").toArray();
+  const rows = await selectAll<ActivityEntry>("activityEntries", { order: [["date", "asc"]] });
   return toCsv(
     ["date", "move_kcal", "move_goal", "exercise_min", "exercise_goal", "stand_hours", "stand_goal", "steps", "distance_km", "source", "corrected", "corrected_fields"],
     rows.map((a) => [a.date, a.moveCalories, a.moveGoal, a.exerciseMinutes, a.exerciseGoal, a.standHours, a.standGoal, a.steps, a.distanceKm, a.source, a.corrected, a.correctedFields]),
@@ -264,11 +313,10 @@ export async function activityCsv(): Promise<string> {
 }
 
 export async function workoutCsv(): Promise<string> {
-  const db = getDb();
   const [sessions, exercises, sets] = await Promise.all([
-    db.workoutSessions.orderBy("date").toArray(),
-    db.workoutExercises.toArray(),
-    db.workoutSets.toArray(),
+    selectAll<WorkoutSession>("workoutSessions", { order: [["date", "asc"]] }),
+    selectAll<WorkoutExercise>("workoutExercises"),
+    selectAll<WorkoutSet>("workoutSets"),
   ]);
   const rows: unknown[][] = [];
   for (const s of sessions) {

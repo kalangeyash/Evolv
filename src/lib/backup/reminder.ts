@@ -1,4 +1,4 @@
-import { getDb } from "@/lib/db/db";
+import { callRpc } from "@/lib/cloud/read";
 import type { AppSettings } from "@/lib/db/types";
 
 export interface BackupStatus {
@@ -31,15 +31,7 @@ export function backupStatus(
   return { due: overdue, daysSince, changes, snoozed };
 }
 
-const TRACKED = ["foodEntries", "dailyImports", "activityEntries", "weightEntries", "bodyMeasurements", "workoutSessions", "goalVersions", "userProfiles"] as const;
-
-/** Count records created or updated after `since` (all records when null). */
+/** Count health records created or updated after `since` (all records when null). One request. */
 export async function changesSince(since: string | null): Promise<number> {
-  const db = getDb();
-  let n = 0;
-  for (const t of TRACKED) {
-    const table = db.table(t);
-    n += since === null ? await table.count() : await table.filter((r: { updatedAt?: string }) => !!r.updatedAt && r.updatedAt > since).count();
-  }
-  return n;
+  return Number(await callRpc<number>("evolv_changes_since", { since }));
 }

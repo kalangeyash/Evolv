@@ -5,9 +5,9 @@ import { todayISO } from "@/lib/utils/dates";
 import type { ISODate } from "@/lib/db/types";
 
 /**
- * UI-only state. Health records never live here — they are in IndexedDB.
- * Only the sidebar preference is persisted (localStorage), because losing
- * it costs nothing.
+ * UI-only state. Health records never live here — they are in the cloud
+ * database and cached in memory only. Only the sidebar preference is
+ * persisted (localStorage), because it is not personal data.
  */
 interface UIState {
   selectedDate: ISODate;

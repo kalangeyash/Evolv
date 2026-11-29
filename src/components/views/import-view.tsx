@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, ClipboardPaste, Eraser, FileSearch, History, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { parseReport, validateReport, type ParsedReport } from "@/lib/parser";
-import { checkDuplicates, commitImport, deleteImport, type CommitResult, type DuplicateCheck, type ImportMode } from "@/lib/import/persist";
+import { checkDuplicates, commitImport, deleteImport, getImportRawText, type CommitResult, type DuplicateCheck, type ImportMode } from "@/lib/import/persist";
 import { useImports, useWeights } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
 import { useUI } from "@/stores/ui-store";
@@ -292,6 +292,19 @@ function ImportHistory() {
   const setDate = useUI((s) => s.setSelectedDate);
   const router = useRouter();
   const [viewing, setViewing] = React.useState<DailyImport | null>(null);
+  const [rawText, setRawText] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!viewing) return;
+    let cancelled = false;
+    setRawText(null);
+    // The original text is large, so it is loaded only when opened.
+    getImportRawText(viewing.id)
+      .then((t) => !cancelled && setRawText(t ?? "This report is no longer available."))
+      .catch(() => !cancelled && setRawText("Could not load the original text. Check your connection and try again."));
+    return () => {
+      cancelled = true;
+    };
+  }, [viewing]);
   const [deleting, setDeleting] = React.useState<DailyImport | null>(null);
   const { run, busy } = useAction();
   return (
@@ -344,7 +357,7 @@ function ImportHistory() {
       )}
       <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewing(null)}>
         <DialogContent wide title={viewing ? `Report for ${formatDay(viewing.date)}` : ""} description="Exactly as pasted. Kept for audit.">
-          <pre className="whitespace-pre-wrap break-words rounded-[10px] bg-surface-2 p-4 font-mono text-[12px] text-muted">{viewing?.rawText}</pre>
+          <pre className="whitespace-pre-wrap break-words rounded-[10px] bg-surface-2 p-4 font-mono text-[12px] text-muted">{rawText ?? "Loading original report…"}</pre>
           {viewing?.warnings.length ? (
             <Callout tone="warn" title="Warnings at import time" className="mt-3">
               <ul className="list-disc pl-4">

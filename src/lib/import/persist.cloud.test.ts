@@ -1,32 +1,48 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { getDb, resetDbForTests } from "@/lib/db/db";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { loadFixture } from "@/test/fixtures";
+import { actAs, deleteTestUsers, newUser } from "@/test/cloud";
 import { parseReport } from "@/lib/parser";
-import { checkDuplicates, commitImport, deleteImport, ImportBlockedError } from "./persist";
+import { checkDuplicates, commitImport, deleteImport, getImportRawText, ImportBlockedError } from "./persist";
 import { addFoodEntry, updateFoodEntry, deleteFoodEntry } from "@/lib/db/repos";
 import { dayNutrition } from "@/lib/analytics/nutrition";
+import { startFresh } from "@/lib/account/bootstrap";
+import { countRows, selectAll, selectById, selectFirst } from "@/lib/cloud/read";
+import { Tx } from "@/lib/cloud/tx";
+import type { ActivityEntry, DailyImport, DailyNutritionSummary, FoodEntry, GoalVersion, UserProfile, WeightEntry } from "@/lib/db/types";
 
 const RAW = loadFixture("report-2026-11-25.md");
 const parse = (t = RAW) => parseReport(t, { referenceYear: 2026 });
+const foodOn = (date: string) => selectAll<FoodEntry>("foodEntries", { where: (q) => q.eq("date", date), order: [["order", "asc"]] });
 
 beforeEach(async () => {
-  await resetDbForTests();
-  // The seeded starting weight is dated "today"; remove it so tests do not depend on the clock.
-  await getDb().weightEntries.filter((w) => w.source === "profile").delete();
+  actAs(await newUser("persist"));
+  await startFresh();
 });
 
-describe("database bootstrap", () => {
-  it("seeds profile, targets, settings, library and starting weight", async () => {
-    const db = await resetDbForTests();
-    const profile = await db.userProfiles.get("primary");
+afterAll(async () => {
+  actAs(null);
+  await deleteTestUsers();
+});
+
+describe("account bootstrap", () => {
+  it("seeds profile, targets, settings and library once, even if run twice", async () => {
+    await startFresh();
+    await startFresh(); // second device racing: no duplicates
+    const profile = await selectFirst<UserProfile>("userProfiles");
     expect(profile).toMatchObject({ heightCm: 182.9, primaryGoal: "Body recomposition", timezone: "Asia/Kolkata", sex: null, dateOfBirth: null });
-    const goals = await db.goalVersions.toArray();
+    const goals = await selectAll<GoalVersion>("goalVersions");
     expect(goals).toHaveLength(1);
-    expect(goals[0]).toMatchObject({ calories: 2250, protein: 155, carbs: 220, fat: 70, fiber: 32 });
-    expect(await db.exerciseLibrary.count()).toBe(12);
-    const w = await db.weightEntries.toArray();
-    expect(w).toHaveLength(1);
-    expect(w[0]).toMatchObject({ weightKg: 90, source: "profile" });
+    expect(goals[0]).toMatchObject({ calories: 2250, protein: 155, carbs: 220, fat: 70, fiber: 32, effectiveFrom: "1970-01-01" });
+    expect(await countRows("exerciseLibrary")).toBe(12);
+    expect(await countRows("applicationSettings")).toBe(1);
+    expect(await countRows("userProfiles")).toBe(1);
+    // No invented weigh-in: weights come only from the user or a report.
+    expect(await countRows("weightEntries")).toBe(0);
+  });
+
+  it("a report's weigh-in is recorded on a freshly set-up account", async () => {
+    const r = await commitImport({ report: parse(), rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: true });
+    expect(r.added.weight).toBe(true);
   });
 });
 
@@ -34,14 +50,13 @@ describe("commitImport", () => {
   it("saves entries, activity, workout, weight and the raw report", async () => {
     const r = await commitImport({ report: parse(), rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: true });
     expect(r.added).toEqual({ food: 6, workouts: 1, activity: true, weight: true });
-    const db = getDb();
-    const food = await db.foodEntries.where("date").equals("2026-11-25").toArray();
+    const food = await foodOn("2026-11-25");
     expect(food).toHaveLength(6);
     expect(food.every((f) => f.source === "import" && f.importId === r.importId)).toBe(true);
-    const imp = await db.dailyImports.get(r.importId);
-    expect(imp?.rawText).toBe(RAW);
+    expect(await getImportRawText(r.importId)).toBe(RAW);
+    const imp = await selectById<DailyImport>("dailyImports", r.importId);
     expect(imp?.reportedTotals.calories).toBe(1757);
-    const act = await db.activityEntries.where("date").equals("2026-11-25").first();
+    const act = await selectFirst<ActivityEntry>("activityEntries", { where: (q) => q.eq("date", "2026-11-25") });
     expect(act).toMatchObject({ steps: 10284, moveCalories: 642, moveGoal: 600, source: "import" });
     const day = dayNutrition("2026-11-25", food, null);
     expect(day.totals).toEqual({ calories: 1757, protein: 126.5, carbs: 178, fat: 59.5, fiber: 31 });
@@ -60,10 +75,8 @@ describe("commitImport", () => {
 
   it("refuses a second 'new' import for the same date without confirmation", async () => {
     await commitImport({ report: parse(), rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: false });
-    await expect(
-      commitImport({ report: parse(), rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: false }),
-    ).rejects.toBeInstanceOf(ImportBlockedError);
-    expect(await getDb().foodEntries.count()).toBe(6);
+    await expect(commitImport({ report: parse(), rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: false })).rejects.toBeInstanceOf(ImportBlockedError);
+    expect(await countRows("foodEntries")).toBe(6);
   });
 
   it("merge adds only new entries and never duplicates", async () => {
@@ -73,7 +86,7 @@ describe("commitImport", () => {
     expect(r.added.food).toBe(1);
     expect(r.skipped.food).toBe(6);
     expect(r.skipped.workouts).toBe(1);
-    expect(await getDb().foodEntries.count()).toBe(7);
+    expect(await countRows("foodEntries")).toBe(7);
   });
 
   it("replace retires the old import, keeps its raw text, and preserves manual entries", async () => {
@@ -87,42 +100,40 @@ describe("commitImport", () => {
     const r = await commitImport({ report: parse(edited), rawText: edited, mode: "replace", totalsChoice: "calculated", recordWeight: true });
     expect(r.replacedImports).toBe(1);
     expect(r.removedFood).toBe(6);
-    const db = getDb();
-    const old = await db.dailyImports.get(first.importId);
+    const old = await selectById<DailyImport>("dailyImports", first.importId);
     expect(old).toMatchObject({ status: "replaced", replacedById: r.importId, rawText: RAW });
-    const food = await db.foodEntries.where("date").equals("2026-11-25").toArray();
+    const food = await foodOn("2026-11-25");
     expect(food).toHaveLength(7);
     expect(food.find((f) => f.mealName === "Green tea")?.source).toBe("manual");
     expect(food.find((f) => f.entryNumber === 6)?.calories).toBe(400);
-    expect(await db.activityEntries.count()).toBe(1);
-    expect(await db.workoutSessions.count()).toBe(1);
-    expect((await db.weightEntries.where("date").equals("2026-11-25").toArray()).length).toBe(1);
+    expect(await countRows("activityEntries")).toBe(1);
+    expect(await countRows("workoutSessions")).toBe(1);
+    expect((await selectAll<WeightEntry>("weightEntries", { where: (q) => q.eq("date", "2026-11-25") })).length).toBe(1);
   });
 
   it("stores reported totals when chosen, without altering entries", async () => {
     const plain = loadFixture("report-plain.txt");
     await commitImport({ report: parse(plain), rawText: plain, mode: "new", totalsChoice: "reported", recordWeight: false });
-    const db = getDb();
-    const sum = await db.dailyNutritionSummaries.where("date").equals("2026-11-26").first();
+    const sum = await selectFirst<DailyNutritionSummary>("dailyNutritionSummaries", { where: (q) => q.eq("date", "2026-11-26") });
     expect(sum?.totals.calories).toBe(1410);
-    const food = await db.foodEntries.where("date").equals("2026-11-26").toArray();
+    const food = await foodOn("2026-11-26");
     expect(dayNutrition("2026-11-26", food, sum).totals.calories).toBe(1410);
     expect(dayNutrition("2026-11-26", food, null).totals.calories).toBe(1430);
   });
 
-  it("is atomic: a failure mid-transaction leaves no partial records", async () => {
-    const db = getDb();
-    // Force the final write (the import record) to fail on a duplicate primary key.
-    const report = parse();
-    const before = await db.foodEntries.count();
-    const orig = db.dailyImports.add.bind(db.dailyImports);
-    (db.dailyImports as unknown as { add: unknown }).add = () => Promise.reject(Object.assign(new Error("boom"), { name: "QuotaExceededError" }));
-    await expect(commitImport({ report, rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: true })).rejects.toThrow();
-    (db.dailyImports as unknown as { add: unknown }).add = orig;
-    expect(await db.foodEntries.count()).toBe(before);
-    expect(await db.activityEntries.count()).toBe(0);
-    expect(await db.workoutSessions.count()).toBe(0);
-    expect(await db.weightEntries.count()).toBe(0);
+  it("is atomic: a failing operation rolls back every earlier write in the batch", async () => {
+    const before = await countRows("foodEntries");
+    const tx = new Tx();
+    tx.insert("foodEntries", {
+      id: crypto.randomUUID(), date: "2026-11-25", time: null, order: 0, entryNumber: null, mealCategory: "other", mealLabel: null,
+      mealName: "Should vanish", description: null, quantity: null, brand: null, calories: 10, protein: null, carbs: null, fat: null, fiber: null,
+      foodScore: null, foodScoreScale: null, approximateFields: [], source: "manual", importId: null, corrected: false, correctedFields: [], original: null, notes: null,
+    });
+    // Violates a CHECK constraint (negative weight) → whole batch must fail.
+    tx.insert("weightEntries", { id: crypto.randomUUID(), date: "2026-11-25", time: null, weightKg: -5, source: "manual", importId: null, note: null });
+    await expect(tx.commit()).rejects.toThrow();
+    expect(await countRows("foodEntries")).toBe(before);
+    expect(await countRows("weightEntries")).toBe(0);
   });
 
   it("blocks reports that fail validation", async () => {
@@ -133,29 +144,34 @@ describe("commitImport", () => {
   it("deleteImport removes everything it created", async () => {
     const r = await commitImport({ report: parse(), rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: true });
     await deleteImport(r.importId);
-    const db = getDb();
-    expect(await db.foodEntries.count()).toBe(0);
-    expect(await db.activityEntries.count()).toBe(0);
-    expect(await db.workoutSessions.count()).toBe(0);
-    expect(await db.dailyImports.count()).toBe(0);
+    expect(await countRows("foodEntries")).toBe(0);
+    expect(await countRows("activityEntries")).toBe(0);
+    expect(await countRows("workoutSessions")).toBe(0);
+    expect(await countRows("dailyImports")).toBe(0);
+    expect(await countRows("weightEntries")).toBe(0);
   });
 });
 
 describe("food entry editing", () => {
   it("marks imported entries as corrected and keeps the original values", async () => {
     await commitImport({ report: parse(), rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: false });
-    const db = getDb();
-    const entry = (await db.foodEntries.toArray()).find((f) => f.entryNumber === 1)!;
+    const entry = (await foodOn("2026-11-25")).find((f) => f.entryNumber === 1)!;
     await updateFoodEntry(entry.id, { calories: 360, mealCategory: "breakfast" });
-    const after = await db.foodEntries.get(entry.id);
+    const after = await selectById<FoodEntry>("foodEntries", entry.id);
     expect(after).toMatchObject({ calories: 360, corrected: true, correctedFields: ["calories"] });
     expect(after?.original?.calories).toBe(345);
     expect(after?.approximateFields).toEqual([]);
-    // Correction flows through to daily totals.
-    const food = await db.foodEntries.where("date").equals("2026-11-25").toArray();
-    expect(dayNutrition("2026-11-25", food, null).totals.calories).toBe(1772);
+    expect(dayNutrition("2026-11-25", await foodOn("2026-11-25"), null).totals.calories).toBe(1772);
     await deleteFoodEntry(entry.id);
-    expect(await db.foodEntries.count()).toBe(5);
+    expect(await countRows("foodEntries")).toBe(5);
+  });
+
+  it("rejects an edit based on a stale version (changed on another device)", async () => {
+    await commitImport({ report: parse(), rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: false });
+    const entry = (await foodOn("2026-11-25"))[0];
+    await updateFoodEntry(entry.id, { calories: 300 });
+    await expect(updateFoodEntry(entry.id, { calories: 310 }, entry.updatedAt)).rejects.toMatchObject({ name: "ConflictError" });
+    expect((await selectById<FoodEntry>("foodEntries", entry.id))?.calories).toBe(300);
   });
 
   it("rejects invalid manual values", async () => {

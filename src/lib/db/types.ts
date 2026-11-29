@@ -4,7 +4,8 @@
  * Conventions
  * - `date` fields are local calendar days as "yyyy-MM-dd" strings. EVOLV is a
  *   personal journal: a meal eaten on 25 Nov in Kolkata belongs to 25 Nov,
- *   regardless of UTC. Strings sort correctly and index cleanly in IndexedDB.
+ *   regardless of UTC. Stored as PostgreSQL DATE; strings sort correctly.
+ * - `id` is a UUID (records migrated from v1 keep the UUID part of their id).
  * - `createdAt` / `updatedAt` are ISO-8601 instants.
  * - Nutritional numbers are `number | null`. `null` means "not supplied" and
  *   is never treated as zero by analytics.
@@ -37,7 +38,7 @@ export type ActivityLevel =
 export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
 
 export interface UserProfile extends Timestamps {
-  id: "primary";
+  id: string;
   displayName: string | null;
   dateOfBirth: ISODate | null;
   /** Used only when date of birth is absent. */
@@ -334,7 +335,7 @@ export interface DashboardWidget {
 }
 
 export interface AppSettings extends Timestamps {
-  id: "app";
+  id: string;
   theme: "dark" | "light" | "system";
   dashboardWidgets: DashboardWidget[];
   dashboardRangeDays: 7 | 14 | 30;
@@ -348,4 +349,70 @@ export interface AppSettings extends Timestamps {
   backupNotifications?: boolean;
   /** Last time a backup notification was shown, to limit it to once a day. */
   lastBackupNotifiedAt?: ISOTimestamp | null;
+  /** Record of the one-time IndexedDB → cloud migration (added in 2.0.0). */
+  legacyMigration?: LegacyMigrationRecord | null;
+}
+
+export interface LegacyMigrationRecord {
+  migratedAt: ISOTimestamp;
+  verified: boolean;
+  counts: Record<string, number>;
+  userAgent: string | null;
+}
+
+/* ------------------------------------------------- future health modules */
+/* Stored, backed up and exported since 2.0.0; no screens yet. */
+
+export interface HydrationEntry extends Timestamps {
+  id: string;
+  date: ISODate;
+  time: string | null;
+  amountMl: number;
+  source: RecordSource;
+  note: string | null;
+}
+
+export interface SleepEntry extends Timestamps {
+  id: string;
+  /** The day the sleep is attributed to (the morning you woke up). */
+  date: ISODate;
+  startAt: ISOTimestamp | null;
+  endAt: ISOTimestamp | null;
+  durationMin: number | null;
+  quality: number | null;
+  source: RecordSource;
+  note: string | null;
+}
+
+export interface WellnessEntry extends Timestamps {
+  id: string;
+  date: ISODate;
+  energy: number | null;
+  mood: number | null;
+  stress: number | null;
+  soreness: number | null;
+  note: string | null;
+}
+
+export interface SupplementEntry extends Timestamps {
+  id: string;
+  date: ISODate;
+  time: string | null;
+  name: string;
+  dose: string | null;
+  note: string | null;
+}
+
+export interface FoodLibraryItem extends Timestamps, NutrientValues {
+  id: string;
+  name: string;
+  brand: string | null;
+  serving: string | null;
+  notes: string | null;
+}
+
+export interface DailyNote extends Timestamps {
+  id: string;
+  date: ISODate;
+  note: string;
 }

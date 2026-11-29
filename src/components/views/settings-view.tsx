@@ -1,10 +1,12 @@
 "use client";
 import * as React from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
-import { useSettings } from "@/hooks/use-data";
+import { useSettings, useUsage } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
 import { updateSettings, ValidationError } from "@/lib/db/repos";
-import { DB_SCHEMA_VERSION } from "@/lib/db/db";
+import { CLOUD_SCHEMA_VERSION } from "@/lib/backup/backup";
+import { supabaseConfig } from "@/lib/supabase/client";
+import { useSyncStatus } from "@/lib/sync/status";
 import { PARSER_VERSION } from "@/lib/parser";
 import { applyTheme } from "@/components/providers";
 import { PageHeader } from "@/components/layout/page-header";
@@ -21,20 +23,12 @@ export function SettingsView() {
   const { run } = useAction();
   const [tol, setTol] = React.useState("");
   const [remind, setRemind] = React.useState("");
-  const [storage, setStorage] = React.useState<{ persisted: boolean | null; usage: number | null; quota: number | null }>({ persisted: null, usage: null, quota: null });
   React.useEffect(() => {
     if (settings) {
       setTol(String(settings.calorieTolerancePct));
       setRemind(String(settings.backupReminderDays));
     }
   }, [settings]);
-  React.useEffect(() => {
-    (async () => {
-      const persisted = (await navigator.storage?.persisted?.()) ?? null;
-      const est = await navigator.storage?.estimate?.();
-      setStorage({ persisted, usage: est?.usage ?? null, quota: est?.quota ?? null });
-    })().catch(() => undefined);
-  }, []);
   if (!settings) return <LoadingBlock />;
 
   const themes = [
@@ -124,29 +118,71 @@ export function SettingsView() {
             <InstallGuide />
           </CardBody>
         </Card>
-        <Card>
-          <CardHeader title="Privacy and storage" />
-          <CardBody className="space-y-2 text-[13.5px] text-muted">
-            <p>All EVOLV data is stored in this browser&apos;s IndexedDB on this device. There are no accounts, analytics, trackers or AI requests, and nothing is sent to a server.</p>
-            <p>
-              Clearing this site&apos;s data in your browser settings deletes your records permanently unless you have a backup.
-            </p>
-            <dl className="mt-3 grid grid-cols-2 gap-2 text-[13px]">
-              <dt>Persistent storage</dt>
-              <dd className="text-text">{storage.persisted === null ? "Unknown" : storage.persisted ? "Granted" : "Not granted (browser may evict under pressure)"}</dd>
-              <dt>Space used</dt>
-              <dd className="tabular text-text">{storage.usage !== null ? `${(storage.usage / 1024 / 1024).toFixed(1)} MB` : "Unknown"}</dd>
-              <dt>App version</dt>
-              <dd className="tabular text-text">{process.env.NEXT_PUBLIC_APP_VERSION}</dd>
-              <dt>Database schema</dt>
-              <dd className="tabular text-text">v{DB_SCHEMA_VERSION}</dd>
-              <dt>Report parser</dt>
-              <dd className="tabular text-text">v{PARSER_VERSION}</dd>
-            </dl>
-          </CardBody>
-        </Card>
+        <CloudCard />
       </div>
     </div>
+  );
+}
+
+const FREE_PLAN_DB_BYTES = 500 * 1024 * 1024;
+const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+/** Connection status, application-level usage and Free Plan limits. */
+function CloudCard() {
+  const usage = useUsage();
+  const online = useSyncStatus((s) => s.online);
+  const realtime = useSyncStatus((s) => s.realtime);
+  const lastSyncedAt = useSyncStatus((s) => s.lastSyncedAt);
+  const loadError = useSyncStatus((s) => s.loadError);
+  const host = (() => {
+    try {
+      return new URL(supabaseConfig()?.url ?? "").host;
+    } catch {
+      return "not configured";
+    }
+  })();
+  const records = usage ? Object.values(usage.counts).reduce((a, b) => a + b, 0) : null;
+  const status = !online ? "Offline" : loadError ? "Cannot reach the database" : "Connected";
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader title="Cloud database and sync" description="EVOLV keeps your records in a Supabase PostgreSQL database on the Free Plan." />
+      <CardBody className="grid gap-6 text-[13.5px] md:grid-cols-2">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+          <dt className="text-muted">Status</dt>
+          <dd className={cn(!online || loadError ? "text-warn" : "text-good")}>{status}</dd>
+          <dt className="text-muted">Live updates</dt>
+          <dd>{realtime === "live" ? "On (changes from other devices appear automatically)" : realtime === "connecting" ? "Connecting…" : "Off (refreshes when EVOLV regains focus)"}</dd>
+          <dt className="text-muted">Last checked</dt>
+          <dd className="tabular">{lastSyncedAt ? new Date(lastSyncedAt).toLocaleTimeString("en-IN", { timeStyle: "short" }) : "—"}</dd>
+          <dt className="text-muted">Database</dt>
+          <dd className="break-all">{host}</dd>
+          <dt className="text-muted">Your records</dt>
+          <dd className="tabular">{records === null ? "…" : records.toLocaleString("en-IN")}</dd>
+          <dt className="text-muted">Original report text</dt>
+          <dd className="tabular">{usage ? mb(usage.raw_report_bytes) : "…"}</dd>
+          <dt className="text-muted">Database size</dt>
+          <dd className="tabular">
+            {usage ? `${mb(usage.database_bytes)} of 500 MB (${Math.round((usage.database_bytes / FREE_PLAN_DB_BYTES) * 100)}%)` : "…"}
+          </dd>
+          <dt className="text-muted">App version</dt>
+          <dd className="tabular">{process.env.NEXT_PUBLIC_APP_VERSION}</dd>
+          <dt className="text-muted">Database schema</dt>
+          <dd className="tabular">v{CLOUD_SCHEMA_VERSION}</dd>
+          <dt className="text-muted">Report parser</dt>
+          <dd className="tabular">v{PARSER_VERSION}</dd>
+        </dl>
+        <div className="space-y-2 text-[12.5px] text-muted">
+          <p className="font-medium text-text">Free Plan: what to know</p>
+          <ul className="list-disc space-y-1 pl-4">
+            <li>Viewing and saving data needs an internet connection. Offline, EVOLV shows what it loaded earlier in the session and saves nothing.</li>
+            <li>Free projects are paused after about a week with no activity. Opening EVOLV regularly keeps it active; a paused project is restored from the Supabase dashboard.</li>
+            <li>The database limit is 500 MB. Years of daily logging use a small fraction of that; the size shown above is the whole database.</li>
+            <li>The Free Plan includes no restorable backups. Use Data Management → Download backup regularly.</li>
+            <li>No analytics, trackers or AI services. Requests go only to this site and your Supabase project.</li>
+          </ul>
+        </div>
+      </CardBody>
+    </Card>
   );
 }
 

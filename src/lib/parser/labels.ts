@@ -218,7 +218,10 @@ const META_ALIASES: Record<MetaField, string[]> = {
   day: ["day", "day of week", "weekday", "day of the week"],
   timezone: ["timezone", "time zone", "tz", "zone"],
   goal: ["goal", "fitness goal", "primary goal", "objective", "current goal", "goals"],
-  weight: ["weight", "body weight", "bodyweight", "current weight", "today s weight", "todays weight", "morning weight", "weight today"],
+  weight: [
+    "weight", "body weight", "bodyweight", "current weight", "today s weight", "todays weight", "morning weight", "weight today",
+    "weigh in", "weighin", "morning weigh in", "morning weighin", "fasted weight", "morning body weight", "fasting weight",
+  ],
   height: ["height", "body height"],
 };
 
