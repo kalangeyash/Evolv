@@ -3,7 +3,7 @@ import * as React from "react";
 import { AlertTriangle, Info, XCircle } from "lucide-react";
 import type { MealCategory, NutrientKey } from "@/lib/db/types";
 import { MEAL_CATEGORIES, NUTRIENT_KEYS, WORKOUT_TYPES } from "@/lib/db/types";
-import type { ParsedActivity, ParsedEntry, ParsedReport, ValidationResult } from "@/lib/parser";
+import { extrasSummary, type ParsedActivity, type ParsedEntry, type ParsedReport, type ValidationResult } from "@/lib/parser";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Input, Select, parseInputNumber } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -115,6 +115,7 @@ function EntryEditor({ e, onChange }: { e: ParsedEntry; onChange: (patch: Partia
         {e.brand ? <span>Brand: {e.brand}</span> : null}
       </div>
       {e.description ? <p className="mt-1 text-[12.5px] text-muted">{e.description}</p> : null}
+      {e.notes ? <p className="mt-1 whitespace-pre-line text-[12px] text-faint">{e.notes}</p> : null}
       <IssueList issues={e.issues.filter((i) => i.level !== "info" || i.field !== "time" || !e.time)} />
     </li>
   );
@@ -144,6 +145,9 @@ export function ImportPreview({
     onChange({ ...report, entries: report.entries.map((e) => (e.key === key ? { ...e, ...patch, issues: patch.mealName !== undefined || NUTRIENT_KEYS.some((k) => k in patch) ? e.issues.filter((i) => i.level !== "error") : e.issues } : e)) });
   const patchActivity = (k: keyof ParsedActivity, v: number | null) => onChange({ ...report, activity: { ...(report.activity as ParsedActivity), [k]: v } });
   const anyReported = NUTRIENT_KEYS.some((k) => report.reportedTotals[k] !== null);
+  const dayScope = report.totalsScope === "day";
+  const extras = extrasSummary(report);
+  const workoutCount = report.workouts.filter((w) => w.include).length;
 
   return (
     <div className="space-y-4">
@@ -160,7 +164,9 @@ export function ImportPreview({
         <Callout tone="good" title="Ready to import">
           {validation.includedEntries} food entr{validation.includedEntries === 1 ? "y" : "ies"}
           {report.activity ? ", Apple Watch activity" : ""}
-          {report.workouts.filter((w) => w.include).length ? `, ${report.workouts.filter((w) => w.include).length} workout(s)` : ""}. Review the values below; you can edit anything before saving.
+          {workoutCount ? `, ${workoutCount} workout(s)` : ""}
+          {m.weightKg !== null ? ", a weigh-in" : ""}
+          {extras.length ? `, ${extras.join(", ")}` : ""}. Review the values below; you can edit anything before saving.
         </Callout>
       )}
       {validation.warnings.length ? (
@@ -175,7 +181,16 @@ export function ImportPreview({
 
       {/* Metadata */}
       <Card>
-        <CardHeader title="Report details" />
+        <CardHeader
+          title="Report details"
+          action={
+            report.format === "json" ? (
+              <Badge tone="outline">
+                Gemini JSON{report.reportType ? ` · ${report.reportType.replace(/_/g, " ")}` : ""}
+              </Badge>
+            ) : undefined
+          }
+        />
         <CardBody>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <div className="col-span-2">
@@ -217,15 +232,22 @@ export function ImportPreview({
 
       {/* Totals reconciliation */}
       <Card>
-        <CardHeader title="Daily totals check" description="Entries are added up and compared with the totals printed in the report. The report's own numbers are kept unchanged." />
+        <CardHeader
+          title="Daily totals check"
+          description={
+            dayScope
+              ? "Gemini's total is its running total for the whole day. It is compared with what EVOLV will hold for the day after this import, including entries already saved."
+              : "Entries are added up and compared with the totals printed in the report. The report's own numbers are kept unchanged."
+          }
+        />
         <CardBody>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[520px] text-[13.5px]">
               <thead>
                 <tr className="border-b border-line text-left text-[12px] text-muted">
                   <th className="py-2 font-medium">Nutrient</th>
-                  <th className="py-2 text-right font-medium">From entries</th>
-                  <th className="py-2 text-right font-medium">Reported</th>
+                  <th className="py-2 text-right font-medium">{dayScope ? "Day in EVOLV" : "From entries"}</th>
+                  <th className="py-2 text-right font-medium">{dayScope ? "Gemini's total" : "Reported"}</th>
                   <th className="py-2 text-right font-medium">Difference</th>
                   <th className="py-2 text-right font-medium">Target in report</th>
                   <th className="py-2 pl-4 font-medium">Status</th>
@@ -250,7 +272,7 @@ export function ImportPreview({
               </tbody>
             </table>
           </div>
-          {anyReported ? (
+          {anyReported && !dayScope ? (
             <fieldset className="mt-4">
               <legend className="mb-2 text-[13px] font-medium">Which totals should represent this day?</legend>
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -322,14 +344,29 @@ export function ImportPreview({
                     ))}
                   </Select>
                   <span className="tabular text-[13px] text-muted">
+                    {w.startTime ? `${w.startTime}, ` : ""}
                     {fmt(w.durationMin, { unit: "min" })}, {fmt(w.distanceKm, { decimals: 1, unit: "km" })}, {fmt(w.calories, { unit: "kcal" })}
+                    {w.avgHeartRate !== null ? `, ${w.avgHeartRate} bpm` : ""}
                   </span>
+                  {w.exercises?.length ? (
+                    <ul className="basis-full space-y-0.5 pl-7 text-[12.5px] text-muted">
+                      {w.exercises.map((ex, i) => (
+                        <li key={i}>
+                          <span className="text-text">{ex.name}</span>
+                          {ex.muscleGroup ? ` (${ex.muscleGroup})` : ""}
+                          {ex.sets.length ? `: ${ex.sets.map((st) => `${st.reps ?? "?"}${st.weightKg !== null ? ` × ${st.weightKg} kg` : ""}`).join(", ")}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </li>
               ))}
             </ul>
           </CardBody>
         </Card>
       ) : null}
+
+      {report.extras && extras.length ? <ExtrasCard x={report.extras} /> : null}
 
       {report.energyBalanceText || report.notes.length || report.uncertainties.length ? (
         <Card>
@@ -383,6 +420,53 @@ export function ImportPreview({
         </details>
       ) : null}
     </div>
+  );
+}
+
+function ExtrasCard({ x }: { x: NonNullable<ParsedReport["extras"]> }) {
+  const time = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata" }) : null;
+  const rows: [string, string][] = [];
+  if (x.hydrationMl !== null) rows.push(["Water (day so far)", `${fmt(x.hydrationMl)} ml`]);
+  if (x.sleep) {
+    const span = x.sleep.startAt && x.sleep.endAt ? `${time(x.sleep.startAt)}–${time(x.sleep.endAt)}, ` : "";
+    const dur = x.sleep.durationMin !== null ? `${Math.floor(x.sleep.durationMin / 60)} h ${Math.round(x.sleep.durationMin % 60)} min` : "duration not given";
+    rows.push(["Sleep", `${span}${dur}${x.sleep.quality !== null ? `, quality ${x.sleep.quality}/5` : ""}`]);
+  }
+  if (x.wellness) {
+    rows.push([
+      "Wellness (1–5)",
+      (["energy", "mood", "stress", "soreness"] as const)
+        .filter((k) => x.wellness![k] !== null)
+        .map((k) => `${k[0].toUpperCase() + k.slice(1)} ${x.wellness![k]}`)
+        .join(", "),
+    ]);
+  }
+  if (x.bodyMeasurements) {
+    const labels: Record<string, string> = { waistCm: "Waist", chestCm: "Chest", armCm: "Arm", thighCm: "Thigh", hipCm: "Hip", bodyFatPct: "Body fat" };
+    rows.push([
+      "Body measurements",
+      Object.entries(x.bodyMeasurements)
+        .filter(([, v]) => v !== null)
+        .map(([k, v]) => `${labels[k]} ${v}${k === "bodyFatPct" ? "%" : " cm"}`)
+        .join(", "),
+    ]);
+  }
+  for (const s of x.supplements) rows.push(["Supplement", [s.name, s.dose, s.time].filter(Boolean).join(", ")]);
+  return (
+    <Card>
+      <CardHeader title="Also in this report" description="Saved with the import. Imported rows are updated by later replies for the same day; values you entered yourself are kept." />
+      <CardBody>
+        <dl className="grid gap-x-6 gap-y-2 text-[13.5px] sm:grid-cols-[auto_1fr]">
+          {rows.map(([k, v], i) => (
+            <React.Fragment key={i}>
+              <dt className="text-muted">{k}</dt>
+              <dd className="tabular">{v}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      </CardBody>
+    </Card>
   );
 }
 

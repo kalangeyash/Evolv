@@ -127,6 +127,10 @@ export interface ReportMetadata {
   goal: string | null;
   weightKg: number | null;
   heightCm: number | null;
+  /** "json" for structured Gemini reports; absent for text reports. */
+  format?: "text" | "json";
+  /** The JSON report's report_type, e.g. "meal_log". */
+  reportType?: string | null;
 }
 
 export interface DailyImport extends Timestamps {

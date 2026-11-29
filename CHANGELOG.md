@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Gemini JSON import:** the Import page reads Gemini's structured `evolv.v1` JSON (see IMPORT_FORMAT.md and GEMINI_INSTRUCTIONS.md) alongside text reports. One reply per message builds the day: re-sent entry numbers update their entry (your corrections are kept), Gemini's running day total is checked against EVOLV's, and strength sets, body measurements, water, sleep, wellness and supplements are saved. Several replies can be pasted at once.
+
 ## 2.0.0 — 2026-11-29
 
 EVOLV moves from browser-only storage to a private cloud database, so the same data appears on every device you sign in on.

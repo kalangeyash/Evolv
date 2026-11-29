@@ -8,7 +8,19 @@ import { dayNutrition } from "@/lib/analytics/nutrition";
 import { startFresh } from "@/lib/account/bootstrap";
 import { countRows, selectAll, selectById, selectFirst } from "@/lib/cloud/read";
 import { Tx } from "@/lib/cloud/tx";
-import type { ActivityEntry, DailyImport, DailyNutritionSummary, FoodEntry, GoalVersion, UserProfile, WeightEntry } from "@/lib/db/types";
+import type {
+  ActivityEntry,
+  DailyImport,
+  DailyNutritionSummary,
+  FoodEntry,
+  GoalVersion,
+  HydrationEntry,
+  SleepEntry,
+  UserProfile,
+  WeightEntry,
+  WellnessEntry,
+  WorkoutSet,
+} from "@/lib/db/types";
 
 const RAW = loadFixture("report-2026-11-25.md");
 const parse = (t = RAW) => parseReport(t, { referenceYear: 2026 });
@@ -182,5 +194,116 @@ describe("food entry editing", () => {
         calories: 10, protein: null, carbs: null, fat: null, fiber: null,
       }),
     ).rejects.toThrow(/HH:mm/);
+  });
+});
+
+describe("Gemini JSON reports (evolv.v1)", () => {
+  const DATE = "2026-11-29";
+  const entry = (n: number, over: Record<string, unknown> = {}) => ({
+    entry_number: n, time: "08:00", meal_category: "breakfast", meal_label: "Breakfast", meal_name: "Poha",
+    description: null, quantity: "1 plate", brand: null, calories: 300, protein: 8, carbs: 50, fat: 8, fiber: 3,
+    approximate: ["calories"], food_score: 6, items: [], assumptions: [], ...over,
+  });
+  const reply = (over: Record<string, unknown>) =>
+    "Logged!\n```json\n" +
+    JSON.stringify({
+      schema: "evolv.v1", report_type: "meal_log", date: DATE, time: "08:10", timezone: "Asia/Kolkata", goal: null, height_cm: 182.9,
+      entries: [], day_totals: { entries_count: null, consumed: {}, targets: {} }, weight: null, body_measurements: null,
+      activity: null, workouts: [], energy_balance: null, hydration_ml: null, sleep: null, wellness: null, supplements: [],
+      notes: [], next_steps: [], uncertainties: [], clarification_question: null, ...over,
+    }) +
+    "\n```";
+  const importJson = async (text: string, mode: "new" | "merge" | "replace" = "merge") => {
+    const report = parse(text);
+    const dup = await checkDuplicates(report, text);
+    return commitImport({ report, rawText: text, mode: dup.sameDate.length ? mode : "new", totalsChoice: "calculated", recordWeight: true });
+  };
+
+  it("builds a day from one reply per message, updating re-sent entries", async () => {
+    const r1 = await importJson(
+      reply({
+        entries: [entry(1)],
+        weight: { weight_kg: 88.2, time: "07:05", measured_today: true },
+        sleep: { start: "23:40", end: "07:00", duration_min: null, quality_1_to_5: 4 },
+        wellness: { energy: 4, mood: null, stress: null, soreness: null },
+        activity: { steps: 900 },
+      }),
+    );
+    expect(r1.added).toMatchObject({ food: 1, weight: true, activity: true });
+    expect(r1.extras).toEqual(["sleep", "wellness"]);
+
+    // Lunch, plus a correction to breakfast in the same day.
+    const r2 = await importJson(
+      reply({
+        report_type: "meal_update",
+        entries: [entry(1, { meal_name: "Poha with peanuts", calories: 380, fat: 14 }), entry(2, { time: "13:30", meal_category: "lunch", meal_name: "Dal rice", calories: 520, protein: 18, carbs: 80, fat: 12, fiber: 8 })],
+        day_totals: { entries_count: 2, consumed: { calories: 900 }, targets: {} },
+        activity: { steps: 6400, move_kcal: 310 },
+        hydration_ml: 1500,
+        wellness: { energy: 3, mood: 4, stress: null, soreness: null },
+      }),
+    );
+    expect(r2.added.food).toBe(1);
+    expect(r2.updated).toMatchObject({ food: 1, activity: true });
+    const food = await foodOn(DATE);
+    expect(food.map((f) => [f.entryNumber, f.mealName, f.calories])).toEqual([
+      [1, "Poha with peanuts", 380],
+      [2, "Dal rice", 520],
+    ]);
+    expect(food[0].importId).toBe(r2.importId);
+    const imp2 = await selectById<DailyImport>("dailyImports", r2.importId);
+    expect(imp2?.calculatedTotals.calories).toBe(900); // the whole day, matching Gemini's running total
+    expect(imp2?.warnings).toEqual([]);
+    expect(imp2?.metadata).toMatchObject({ format: "json", reportType: "meal_update" });
+
+    const act = await selectFirst<ActivityEntry>("activityEntries", { where: (q) => q.eq("date", DATE) });
+    expect(act).toMatchObject({ steps: 6400, moveCalories: 310 });
+    const wel = await selectAll<WellnessEntry>("wellnessEntries", { where: (q) => q.eq("date", DATE) });
+    expect(wel).toHaveLength(1);
+    expect(wel[0]).toMatchObject({ energy: 3, mood: 4 });
+    const sleep = await selectAll<SleepEntry>("sleepEntries", { where: (q) => q.eq("date", DATE) });
+    expect(sleep[0]).toMatchObject({ durationMin: 440, quality: 4 });
+
+    // Water is a running total: the later reading replaces the earlier one.
+    await importJson(reply({ hydration_ml: 2600 }));
+    const water = await selectAll<HydrationEntry>("hydrationEntries", { where: (q) => q.eq("date", DATE) });
+    expect(water.map((w) => w.amountMl)).toEqual([2600]);
+  });
+
+  it("keeps entries the user corrected in EVOLV", async () => {
+    await importJson(reply({ entries: [entry(1)] }));
+    const [stored] = await foodOn(DATE);
+    await updateFoodEntry(stored.id, { calories: 333 });
+    const r = await importJson(reply({ report_type: "meal_update", entries: [entry(1, { calories: 400 })] }));
+    expect(r.skipped.correctedFood).toBe(1);
+    expect((await foodOn(DATE))[0].calories).toBe(333);
+  });
+
+  it("stores strength exercises with their sets and does not duplicate the workout", async () => {
+    const workout = { name: "Push Day", type: "strength", start_time: "18:30", duration_min: 55, distance_km: null, calories: 310, avg_heart_rate: 118, exercises: [{ name: "Bench Press", muscle_group: "chest", sets: [{ reps: 8, weight_kg: 60 }, { reps: 6, weight_kg: 62.5 }] }] };
+    const r = await importJson(reply({ workouts: [workout] }));
+    expect(r.added.workouts).toBe(1);
+    const sets = await selectAll<WorkoutSet>("workoutSets", { order: [["setNumber", "asc"]] });
+    expect(sets.map((s) => [s.setNumber, s.reps, s.weightKg])).toEqual([[1, 8, 60], [2, 6, 62.5]]);
+    const again = await importJson(reply({ workouts: [workout], activity: { steps: 9000 } }));
+    expect(again.skipped.workouts).toBe(1);
+    expect(await countRows("workoutSessions")).toBe(1);
+  });
+
+  it("imports the owner's empty-day export (notes only)", async () => {
+    const text = JSON.stringify({ schema: "evolv.v1", report_type: "end_of_day_report", date: "2026-11-24", time: "23:59", entries: [], day_totals: { entries_count: 0, consumed: { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }, targets: { calories: 2250 } }, weight: null, activity: null, workouts: [], notes: ["No meals logged"], uncertainties: [] });
+    const r = await importJson(text);
+    expect(r.added).toEqual({ food: 0, workouts: 0, activity: false, weight: false });
+    const imp = await selectById<DailyImport>("dailyImports", r.importId);
+    expect(imp).toMatchObject({ notes: ["No meals logged"], reportedTotals: { calories: null }, reportedTargets: { calories: 2250 } });
+  });
+
+  it("deleteImport removes the extras it created", async () => {
+    const r = await importJson(reply({ hydration_ml: 2000, sleep: { start: "23:00", end: "06:30", duration_min: null, quality_1_to_5: 3 }, supplements: [{ name: "Creatine", dose: "5 g", time: "08:00" }], body_measurements: { waist_cm: 92 } }));
+    expect(r.extras).toEqual(["body measurements", "water", "sleep", "1 supplement"]);
+    await deleteImport(r.importId);
+    for (const t of ["hydrationEntries", "sleepEntries", "supplementEntries", "bodyMeasurements", "dailyImports"] as const) {
+      expect(await countRows(t)).toBe(0);
+    }
   });
 });
