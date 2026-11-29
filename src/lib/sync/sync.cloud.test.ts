@@ -89,18 +89,26 @@ describe("cross-device", () => {
     const sub = await listen(mac.client, mac.id);
     try {
       actAs(iphone);
-      await addFoodEntry({
-        date: "2026-11-26", time: "09:00", mealCategory: "breakfast", mealLabel: null, mealName: "Idli", description: null,
-        quantity: null, brand: null, foodScore: null, foodScoreScale: null, notes: null, calories: 180, protein: 6, carbs: 36, fat: 1, fiber: 2,
-      });
-      // Generous: a freshly started Realtime server sets up replication on first use.
-      const ev = await waitFor(() => sub.events.find((e) => e.changed_tables?.includes("food_entries")), 30_000);
-      expect(Object.keys(ev).sort()).toEqual(["changed_tables", "created_at", "id", "origin", "revision", "txid", "updated_at", "user_id"].sort());
+      // A freshly started Realtime server creates its replication slot on
+      // first use, and writes made before that are not replayed. (EVOLV does
+      // not depend on Realtime: the revision check on focus covers any gap.)
+      // So keep saving until delivery is established, with a time limit.
+      let ev: SyncEvent | undefined;
+      const deadline = Date.now() + 60_000;
+      for (let i = 0; !ev && Date.now() < deadline; i++) {
+        await addFoodEntry({
+          date: "2026-11-26", time: "09:00", mealCategory: "breakfast", mealLabel: null, mealName: `Idli ${i}`, description: null,
+          quantity: null, brand: null, foodScore: null, foodScoreScale: null, notes: null, calories: 180, protein: 6, carbs: 36, fat: 1, fiber: 2,
+        });
+        ev = await waitFor(() => sub.events.find((e) => e.changed_tables?.includes("food_entries")), 4_000).catch(() => undefined);
+      }
+      expect(ev, "no Realtime event within 60 s").toBeDefined();
+      expect(Object.keys(ev!).sort()).toEqual(["changed_tables", "created_at", "id", "origin", "revision", "txid", "updated_at", "user_id"].sort());
       expect(JSON.stringify(ev)).not.toContain("Idli");
     } finally {
       await sub.close();
     }
-  }, 60_000);
+  }, 90_000);
 
   it("another account never receives this account's sync events", async () => {
     const stranger = await newUser("sync-stranger");
