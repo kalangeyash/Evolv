@@ -6,7 +6,10 @@
  * preview can show it; values that cannot be read become null, never 0.
  */
 import type {
+  FoodDetails,
+  ImportDetails,
   MealCategory,
+  MeasurementKey,
   NutrientKey,
   NutrientValues,
   ReportMetadata,
@@ -57,6 +60,15 @@ export interface ParsedEntry extends NutrientValues {
   /** Nutrients the report explicitly marked as unavailable ("N/A"). */
   reportedUnavailable: NutrientKey[];
   issues: Issue[];
+  /** Free-text notes for the entry. */
+  notes?: string | null;
+  /** Items, protein-rich, fiber level and assumptions (JSON reports). */
+  details?: FoodDetails | null;
+  /**
+   * Built from a row of the report's per-meal day table rather than a full
+   * entry. Saved only when the day does not already hold that meal.
+   */
+  fromSummary?: boolean;
 }
 
 export interface ParsedActivity {
@@ -80,6 +92,28 @@ export interface ParsedWorkout {
   calories: number | null;
   avgHeartRate: number | null;
   raw: string;
+  /** HH:mm, when the report gives one (JSON reports). */
+  startTime?: string | null;
+  /** Strength exercises with their sets (JSON reports). */
+  exercises?: ParsedExercise[];
+}
+
+export interface ParsedExercise {
+  name: string;
+  muscleGroup: string | null;
+  sets: { reps: number | null; weightKg: number | null }[];
+}
+
+/** Data beyond food, activity and workouts, carried by JSON reports. */
+export interface ReportExtras {
+  /** HH:mm of the weigh-in. */
+  weightTime: string | null;
+  bodyMeasurements: Record<MeasurementKey, number | null> | null;
+  /** Water for the whole day so far. */
+  hydrationMl: number | null;
+  sleep: { startAt: string | null; endAt: string | null; durationMin: number | null; quality: number | null } | null;
+  wellness: { energy: number | null; mood: number | null; stress: number | null; soreness: number | null } | null;
+  supplements: { name: string; dose: string | null; time: string | null }[];
 }
 
 export interface ParsedReport {
@@ -97,6 +131,18 @@ export interface ParsedReport {
   ignored: string[];
   unrecognized: string[];
   issues: Issue[];
+  /** "json" for structured Gemini reports (schema evolv.v1). Absent means text. */
+  format?: "text" | "json";
+  /** meal_log, meal_update, weigh_in, activity_update, end_of_day_report or advice_only. */
+  reportType?: string | null;
+  /**
+   * "day": the reported totals are the running total for the whole day, not
+   * just the entries in this report (JSON reports send one meal at a time).
+   */
+  totalsScope?: "report" | "day";
+  extras?: ReportExtras;
+  /** The report's own analysis, stored with the import for reference. */
+  details?: ImportDetails;
 }
 
 export interface NormalizeOptions {
@@ -182,6 +228,17 @@ function splitNameQuantity(s: string): { name: string; quantity: string | null }
 }
 
 /* ---------------------------------------------------------------- entries */
+
+/** Warns when protein×4 + carbs×4 + fat×9 is far from the stated calories. */
+export function macroConsistencyIssue(values: NutrientValues): Issue | null {
+  if (values.calories === null || values.protein === null || values.carbs === null || values.fat === null) return null;
+  const implied = values.protein * 4 + values.carbs * 4 + values.fat * 9;
+  if (Math.abs(implied - values.calories) <= Math.max(60, values.calories * 0.25)) return null;
+  return {
+    level: "warning",
+    message: `Macros imply about ${Math.round(implied)} kcal, but the entry lists ${values.calories} kcal. Check the values.`,
+  };
+}
 
 /**
  * Pull labelled fragments out of free text such as
@@ -283,17 +340,8 @@ function normalizeEntry(raw: RawEntry, i: number): ParsedEntry {
   }
   if (!time) issues.push({ level: "info", field: "time", message: "No time given; the entry keeps its position in the report." });
 
-  // Consistency check between stated calories and macro-derived energy.
-  if (values.calories !== null && values.protein !== null && values.carbs !== null && values.fat !== null) {
-    const implied = values.protein * 4 + values.carbs * 4 + values.fat * 9;
-    const diff = Math.abs(implied - values.calories);
-    if (diff > Math.max(60, values.calories * 0.25)) {
-      issues.push({
-        level: "warning",
-        message: `Macros imply about ${Math.round(implied)} kcal, but the entry lists ${values.calories} kcal. Check the values.`,
-      });
-    }
-  }
+  const macroIssue = macroConsistencyIssue(values);
+  if (macroIssue) issues.push(macroIssue);
 
   return {
     key: `e${i}`,

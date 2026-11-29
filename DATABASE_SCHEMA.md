@@ -19,9 +19,9 @@ The schema lives in `supabase/migrations/` and is the single source of truth for
 | `profiles` | one per user | Height, sex, date of birth / age, goals, device, country, timezone, currency, preferences, maintenance override |
 | `application_settings` | one per user | Theme, overview widgets (`jsonb`), ranges, calorie tolerance, backup reminder state, `legacy_migration` record |
 | `goal_versions` | `effective_from` | Targets in force from a day until the next version; history is never rewritten |
-| `daily_imports` | — | Original report text (≤ 200,000 chars), content hash, fingerprint, parser version, metadata and totals as `jsonb` audit snapshots, `active`/`replaced`, `replaced_by_id` |
+| `daily_imports` | — | Original report text (≤ 200,000 chars), content hash, fingerprint, parser version, metadata and totals as `jsonb` audit snapshots, `active`/`replaced`, `replaced_by_id`, `details` (`jsonb`, nullable: a JSON report's own analysis — weigh-in comparison, BMR/TDEE/net ranges, target variance, per-meal table, awards, strengths / watch-outs / next steps) |
 | `daily_nutrition_summaries` | `date` | Only when the report's printed totals were chosen over the sum of entries |
-| `food_entries` | — | Meal, category, time, `sort_order`, nutrients, score, approximations, provenance, `corrected`, `corrected_fields`, `original` snapshot (`jsonb`) |
+| `food_entries` | — | Meal, category, time, `sort_order`, nutrients, score, approximations, provenance, `corrected`, `corrected_fields`, `original` snapshot (`jsonb`), `details` (`jsonb`, nullable: items with portion, weight and macros, protein-rich, fiber level, assumptions, from JSON reports) |
 | `activity_entries` | `date` | One Apple Watch summary per day |
 | `exercise_library` | `lower(name)` | Built-in and custom exercises |
 | `workout_sessions` | — | Strength and cardio sessions |

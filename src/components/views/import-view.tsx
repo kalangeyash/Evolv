@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, ClipboardPaste, Eraser, FileSearch, History, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { parseReport, validateReport, type ParsedReport } from "@/lib/parser";
-import { checkDuplicates, commitImport, deleteImport, getImportRawText, type CommitResult, type DuplicateCheck, type ImportMode } from "@/lib/import/persist";
+import { checkDuplicates, commitImport, deleteImport, getImport, type CommitResult, type DuplicateCheck, type ImportMode } from "@/lib/import/persist";
+import { planFood, projectDay } from "@/lib/import/plan";
 import { useImports, useWeights } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
 import { useUI } from "@/stores/ui-store";
@@ -17,10 +18,11 @@ import { Callout, EmptyState } from "@/components/ui/feedback";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { ImportPreview } from "@/components/import/import-preview";
+import { ReportAnalysis, hasAnalysis } from "@/components/import/report-analysis";
 import { formatDay } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
-import type { DailyImport } from "@/lib/db/types";
+import type { DailyImport, ImportDetails } from "@/lib/db/types";
 
 export function ImportView() {
   const router = useRouter();
@@ -37,7 +39,20 @@ export function ImportView() {
   const { run, busy } = useAction();
   const weights = useWeights();
 
-  const validation = React.useMemo(() => (report ? validateReport(report) : null), [report]);
+  const isJson = report?.format === "json";
+  // JSON totals are Gemini's running total for the day, so they are checked
+  // against the day as it will be after this import.
+  const { dayEntries, planStatus } = React.useMemo(() => {
+    if (!report || !dup || !mode) return { dayEntries: undefined, planStatus: undefined };
+    const replaced = new Set(mode === "replace" ? dup.sameDate.map((d) => d.id) : []);
+    const existing = dup.existingFood.filter((f) => !(f.importId && replaced.has(f.importId)));
+    const plan = planFood({ entries: report.entries, existing, mode, byEntryNumber: report.format === "json" });
+    return {
+      dayEntries: report.totalsScope === "day" ? projectDay(existing, plan) : undefined,
+      planStatus: Object.fromEntries(plan.map((p) => [p.entry.key, p.action.kind])),
+    };
+  }, [report, dup, mode]);
+  const validation = React.useMemo(() => (report ? validateReport(report, { dayEntries }) : null), [report, dayEntries]);
   const stale = report !== null && text !== parsedText;
 
   const preview = React.useCallback(
@@ -66,7 +81,12 @@ export function ImportView() {
     checkDuplicates(report, parsedText).then((d) => {
       if (cancelled) return;
       setDup(d);
-      setMode((m) => (d.sameDate.length ? (m === "new" ? null : m) : "new"));
+      setMode((m) => {
+        if (!d.sameDate.length) return "new";
+        if (m && m !== "new") return m;
+        // Gemini sends one message at a time: adding to the day is the normal case.
+        return report.format === "json" && !d.identical ? "merge" : null;
+      });
     });
     return () => {
       cancelled = true;
@@ -121,16 +141,19 @@ export function ImportView() {
 
   return (
     <div>
-      <PageHeader title="Import Daily Report" description="Paste the daily journal Gemini produced from your food photos. EVOLV reads it on this device. Nothing is uploaded." />
+      <PageHeader title="Import Daily Report" description="Paste Gemini's reply (its ```json block) or a full daily journal. EVOLV reads it on this device before anything is saved." />
 
       {result ? (
         <Callout tone="good" title={`Imported ${formatDay(result.date)}`} className="mb-4">
           <p>
             {result.added.food} food entr{result.added.food === 1 ? "y" : "ies"} added
-            {result.skipped.food ? `, ${result.skipped.food} already present and skipped` : ""}
-            {result.added.activity ? ", activity saved" : ""}
+            {result.updated.food ? `, ${result.updated.food} updated` : ""}
+            {result.skipped.food - result.skipped.correctedFood ? `, ${result.skipped.food - result.skipped.correctedFood} already present and skipped` : ""}
+            {result.skipped.correctedFood ? `, ${result.skipped.correctedFood} kept as you corrected ${result.skipped.correctedFood === 1 ? "it" : "them"}` : ""}
+            {result.added.activity || result.updated.activity ? ", activity saved" : ""}
             {result.added.workouts ? `, ${result.added.workouts} workout(s)` : ""}
-            {result.added.weight ? ", weigh-in recorded" : ""}.
+            {result.added.weight ? ", weigh-in recorded" : result.updated.weight ? ", weigh-in updated" : ""}
+            {result.extras.length ? `, ${result.extras.join(", ")}` : ""}.
             {result.replacedImports ? ` Replaced the earlier import (${result.removedFood} entries removed; its original text is kept in history).` : ""}
             {result.skipped.activityFields.length ? ` Kept existing activity values for: ${result.skipped.activityFields.join(", ")}.` : ""}
           </p>
@@ -162,7 +185,7 @@ export function ImportView() {
                 preview(t);
               }
             }}
-            placeholder={"Paste your daily report here.\n\nExample:\nDate: Wednesday, 25 November 2026\n### Entry 1 — 8:10 AM | Breakfast\nMeal: Masala oats with boiled eggs\nCalories: 345 kcal | Protein: 19.5 g | Carbs: 34 g | Fat: 13.5 g | Fiber: 4.5 g"}
+            placeholder={'Paste Gemini\'s reply here. The ```json block is found automatically; several replies from the same day can be pasted together.\n\nExample:\n{\n  "schema": "evolv.v1",\n  "report_type": "meal_log",\n  "date": "2026-11-29",\n  "entries": [{ "entry_number": 1, "meal_name": "Masala oats with eggs", "calories": 345, ... }],\n  ...\n}\n\nText reports ("### Entry 1 — 8:10 AM | Breakfast …") still work.'}
             className="min-h-[240px] font-mono text-[13px]"
             spellCheck={false}
           />
@@ -195,7 +218,7 @@ export function ImportView() {
       {report && validation ? (
         <div className="mt-5 space-y-4">
           {dup && (dup.identical || dup.sameContent || dup.sameDate.length) ? (
-            <DuplicatePanel dup={dup} mode={mode} setMode={setMode} />
+            <DuplicatePanel dup={dup} mode={mode} setMode={setMode} json={isJson} />
           ) : dup && dup.existingManualFoodCount ? (
             <Callout tone="info">
               {dup.existingManualFoodCount} manually added entr{dup.existingManualFoodCount === 1 ? "y" : "ies"} already exist for this date. They will be kept alongside the imported entries.
@@ -211,6 +234,7 @@ export function ImportView() {
             recordWeight={recordWeight}
             setRecordWeight={setRecordWeight}
             weightHint={weightHint}
+            planStatus={planStatus}
           />
 
           <div className="sticky bottom-20 z-20 flex flex-col gap-2 rounded-[14px] border border-line bg-surface/95 p-3 shadow-xl backdrop-blur sm:flex-row sm:items-center sm:justify-between lg:bottom-4">
@@ -219,7 +243,7 @@ export function ImportView() {
                 ? "Fix the problems above to import."
                 : needsChoice && !mode
                   ? "Choose replace or merge above."
-                  : `${validation.includedEntries} entries for ${report.metadata.date ? formatDay(report.metadata.date) : "this date"}${mode && mode !== "new" ? ` (${mode})` : ""}`}
+                  : `${validation.includedEntries} entr${validation.includedEntries === 1 ? "y" : "ies"} for ${report.metadata.date ? formatDay(report.metadata.date) : "this date"}${mode && mode !== "new" ? ` (${mode === "merge" && isJson ? "add to day" : mode})` : ""}`}
             </p>
             <Button variant="primary" size="lg" disabled={!canImport} onClick={() => (mode === "replace" ? setConfirmOpen(true) : void doImport())}>
               <Upload /> Import report
@@ -243,12 +267,29 @@ export function ImportView() {
   );
 }
 
-function DuplicatePanel({ dup, mode, setMode }: { dup: DuplicateCheck; mode: ImportMode | null; setMode: (m: ImportMode | null) => void }) {
+function DuplicatePanel({ dup, mode, setMode, json }: { dup: DuplicateCheck; mode: ImportMode | null; setMode: (m: ImportMode | null) => void; json: boolean }) {
   const prev = dup.sameDate[0];
+  const options = json
+    ? ([
+        ["merge", "Add to the day", "Add new entries. Entries Gemini re-sent with the same entry number are updated, unless you corrected them here."],
+        ["replace", "Replace the day", "Remove everything earlier imports added for this date, then import only this reply."],
+      ] as const)
+    : ([
+        ["merge", "Merge", "Keep everything and add only entries that are not already there."],
+        ["replace", "Replace", "Remove what the earlier import added for this date, then import this report."],
+      ] as const);
   return (
-    <Card className="border-warn/50">
+    <Card className={json && !dup.identical ? "border-line" : "border-warn/50"}>
       <CardHeader
-        title={dup.identical ? "This exact report was already imported" : dup.sameContent ? "This day's entries were already imported" : "A report for this date already exists"}
+        title={
+          dup.identical
+            ? "This exact report was already imported"
+            : json
+              ? `Adding to a day with ${dup.sameDate.length} earlier import${dup.sameDate.length > 1 ? "s" : ""}`
+              : dup.sameContent
+                ? "This day's entries were already imported"
+                : "A report for this date already exists"
+        }
         description={
           prev
             ? `Imported ${new Date(prev.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}, with ${fmt(prev.calculatedTotals.calories)} kcal across the earlier entries. ${dup.existingFoodCount} food entries are stored for this date.`
@@ -258,12 +299,7 @@ function DuplicatePanel({ dup, mode, setMode }: { dup: DuplicateCheck; mode: Imp
       <CardBody>
         {dup.sameDate.length ? (
           <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="How to handle the existing import">
-            {(
-              [
-                ["merge", "Merge", "Keep everything and add only entries that are not already there."],
-                ["replace", "Replace", "Remove what the earlier import added for this date, then import this report."],
-              ] as const
-            ).map(([m, label, body]) => (
+            {options.map(([m, label, body]) => (
               <button
                 key={m}
                 type="button"
@@ -293,13 +329,19 @@ function ImportHistory() {
   const router = useRouter();
   const [viewing, setViewing] = React.useState<DailyImport | null>(null);
   const [rawText, setRawText] = React.useState<string | null>(null);
+  const [details, setDetails] = React.useState<ImportDetails | null>(null);
   React.useEffect(() => {
     if (!viewing) return;
     let cancelled = false;
     setRawText(null);
-    // The original text is large, so it is loaded only when opened.
-    getImportRawText(viewing.id)
-      .then((t) => !cancelled && setRawText(t ?? "This report is no longer available."))
+    setDetails(null);
+    // The original text and analysis are large, so they are loaded only when opened.
+    getImport(viewing.id)
+      .then((imp) => {
+        if (cancelled) return;
+        setRawText(imp?.rawText ?? "This report is no longer available.");
+        setDetails(imp?.details ?? null);
+      })
       .catch(() => !cancelled && setRawText("Could not load the original text. Check your connection and try again."));
     return () => {
       cancelled = true;
@@ -335,11 +377,12 @@ function ImportHistory() {
                   <p className="tabular text-[12.5px] text-muted">
                     {fmt(imp.calculatedTotals.calories)} kcal, {fmt(imp.calculatedTotals.protein, { decimals: 1 })} g protein, imported {new Date(imp.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
                     {imp.mode !== "new" ? ` (${imp.mode})` : ""}
+                    {imp.metadata.reportType ? `, ${imp.metadata.reportType.replace(/_/g, " ")}` : ""}
                   </p>
                 </div>
                 <div className="flex gap-1">
                   <Button size="sm" variant="ghost" onClick={() => setViewing(imp)}>
-                    Original text
+                    {imp.metadata.format === "json" ? "Details" : "Original text"}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => { setDate(imp.date); router.push("/journal/"); }}>
                     Open day
@@ -356,7 +399,30 @@ function ImportHistory() {
         </Card>
       )}
       <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewing(null)}>
-        <DialogContent wide title={viewing ? `Report for ${formatDay(viewing.date)}` : ""} description="Exactly as pasted. Kept for audit.">
+        <DialogContent wide title={viewing ? `Report for ${formatDay(viewing.date)}` : ""} description="Gemini's analysis, notes and the report exactly as pasted. Kept for reference.">
+          {hasAnalysis(details) ? (
+            <div className="mb-4 rounded-[10px] border border-line p-4">
+              <ReportAnalysis d={details} />
+            </div>
+          ) : null}
+          {viewing?.notes.length || viewing?.uncertainties.length ? (
+            <div className="mb-4 space-y-2 text-[13px]">
+              {viewing.notes.length ? (
+                <ul className="list-disc pl-5 text-muted">
+                  {viewing.notes.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {viewing.uncertainties.length ? (
+                <ul className="list-disc pl-5 text-faint">
+                  {viewing.uncertainties.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
           <pre className="whitespace-pre-wrap break-words rounded-[10px] bg-surface-2 p-4 font-mono text-[12px] text-muted">{rawText ?? "Loading original report…"}</pre>
           {viewing?.warnings.length ? (
             <Callout tone="warn" title="Warnings at import time" className="mt-3">

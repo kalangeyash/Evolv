@@ -8,11 +8,17 @@
  */
 import type {
   ActivityEntry,
+  BodyMeasurement,
   DailyImport,
   DailyNutritionSummary,
+  ExerciseDefinition,
   FoodEntry,
+  HydrationEntry,
   ISODate,
+  SleepEntry,
+  SupplementEntry,
   WeightEntry,
+  WellnessEntry,
   WorkoutSession,
 } from "@/lib/db/types";
 import { selectAll, selectById, selectFirst } from "@/lib/cloud/read";
@@ -20,15 +26,22 @@ import { Tx } from "@/lib/cloud/tx";
 import { NUTRIENT_KEYS } from "@/lib/db/types";
 import {
   contentHash,
-  entrySignature,
   reportFingerprint,
   validateReport,
   type ParsedReport,
 } from "@/lib/parser";
 import { newId, nowIso } from "@/lib/utils/ids";
 import { normalizeFoodName } from "@/lib/parser/fingerprint";
+import { foodValuesFrom, planFood, projectDay, type ImportMode } from "./plan";
 
-export type ImportMode = "new" | "replace" | "merge";
+export type { ImportMode } from "./plan";
+
+/**
+ * Body measurements, water, sleep, wellness and supplements have no import_id
+ * column, so rows created from a report carry this note to tie them to it.
+ */
+export const importNoteTag = (importId: string) => `Imported from report ${importId}`;
+const isImportTag = (note: string | null | undefined) => !!note && note.startsWith("Imported from report ");
 
 export interface DuplicateCheck {
   /** An active import with byte-identical (whitespace-insensitive) text. */
@@ -39,6 +52,8 @@ export interface DuplicateCheck {
   sameDate: DailyImport[];
   /** Food entries already stored for the date (any source). */
   existingFoodCount: number;
+  /** Those entries in full, so the preview can plan updates and day totals. */
+  existingFood: FoodEntry[];
   existingManualFoodCount: number;
   existingActivity: ActivityEntry | null;
   existingWeight: WeightEntry | null;
@@ -77,7 +92,7 @@ export async function checkDuplicates(report: ParsedReport, rawText: string): Pr
     activeImports((q) => q.eq("content_hash", hash)),
     fp ? activeImports((q) => q.eq("fingerprint", fp)) : Promise.resolve([]),
     date ? activeImports((q) => q.eq("date", date)) : Promise.resolve([]),
-    date ? selectAll<FoodEntry>("foodEntries", { fields: ["source"], where: (q) => q.eq("date", date) }) : Promise.resolve([]),
+    date ? selectAll<FoodEntry>("foodEntries", { where: (q) => q.eq("date", date) }) : Promise.resolve([]),
     date ? selectFirst<ActivityEntry>("activityEntries", { where: (q) => q.eq("date", date) }) : Promise.resolve(null),
     date ? selectFirst<WeightEntry>("weightEntries", { where: (q) => q.eq("date", date) }) : Promise.resolve(null),
   ]);
@@ -86,10 +101,19 @@ export async function checkDuplicates(report: ParsedReport, rawText: string): Pr
     sameContent: sameContentList[0] ?? null,
     sameDate,
     existingFoodCount: food.length,
+    existingFood: food,
     existingManualFoodCount: food.filter((f) => f.source === "manual").length,
     existingActivity,
     existingWeight,
   };
+}
+
+/**
+ * One import in full: raw text and the report's analysis (details). Read with
+ * select * so it also works before the details column exists.
+ */
+export async function getImport(importId: string): Promise<DailyImport | null> {
+  return selectById<DailyImport>("dailyImports", importId);
 }
 
 /** The original pasted text of an import, kept verbatim for audit. */
@@ -112,7 +136,11 @@ export interface CommitResult {
   importId: string;
   date: ISODate;
   added: { food: number; workouts: number; activity: boolean; weight: boolean };
-  skipped: { food: number; workouts: number; activityFields: string[] };
+  /** JSON reports: stored records brought up to date with the newer report. */
+  updated: { food: number; activity: boolean; weight: boolean };
+  skipped: { food: number; workouts: number; activityFields: string[]; correctedFood: number };
+  /** JSON reports: body measurements, water, sleep, wellness, supplements saved. */
+  extras: string[];
   replacedImports: number;
   removedFood: number;
 }
@@ -133,6 +161,10 @@ export class ImportBlockedError extends Error {
  *   the new data. Manually entered records are never removed.
  * - merge: keeps everything and adds only entries not already present
  *   (matched by time + name + calories); activity fills blank fields only.
+ *
+ * JSON reports (Gemini, one message at a time) differ in merge and new:
+ * an entry_number already imported for the date updates that entry (unless
+ * the user corrected it), and imported activity takes the newer values.
  */
 export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
   const { report, rawText, mode, totalsChoice, recordWeight } = opts;
@@ -150,7 +182,9 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
     importId,
     date,
     added: { food: 0, workouts: 0, activity: false, weight: false },
-    skipped: { food: 0, workouts: 0, activityFields: [] },
+    updated: { food: 0, activity: false, weight: false },
+    skipped: { food: 0, workouts: 0, activityFields: [], correctedFood: 0 },
+    extras: [],
     replacedImports: 0,
     removedFood: 0,
   };
@@ -168,6 +202,7 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
     throw new ImportBlockedError("A report for this date was already imported. Choose replace or merge.");
   }
 
+  const isJson = report.format === "json";
   const tx = new Tx();
   let existingFood = dayFood;
   let existingActivity = dayActivity;
@@ -202,8 +237,9 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
   }
 
   /* ------------------------ import record ----------------------- */
+  const plan = planFood({ entries: report.entries, existing: existingFood, mode, byEntryNumber: isJson });
   // Inserted first so the rows below can reference it.
-  const v = validateReport(report);
+  const v = validateReport(report, isJson ? { dayEntries: projectDay(existingFood, plan) } : {});
   const importRecord: DailyImport = {
     id: importId,
     date,
@@ -211,7 +247,7 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
     contentHash: contentHash(rawText),
     fingerprint: reportFingerprint(date, included),
     parserVersion: report.parserVersion,
-    metadata: { ...report.metadata },
+    metadata: { ...report.metadata, ...(isJson ? { format: "json" as const, reportType: report.reportType ?? null } : {}) },
     reportedTotals: { ...report.reportedTotals },
     reportedTargets: { ...report.reportedTargets },
     calculatedTotals: v.calculatedTotals,
@@ -223,6 +259,7 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
     status: "active",
     replacedById: null,
     mode,
+    details: report.details ?? null,
     createdAt: now,
     updatedAt: now,
   };
@@ -234,47 +271,38 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
   }
 
   /* ---------------------------- food ---------------------------- */
-  const existingSigs = new Set(existingFood.map((f) => entrySignature({ time: f.time, mealName: f.mealName, calories: f.calories })));
-  const existingNames = new Set(existingFood.map((f) => `${f.time ?? ""}|${normalizeFoodName(f.mealName)}`));
   let order = existingFood.reduce((m, f) => Math.max(m, f.order), -1) + 1;
   const foodRows: FoodEntry[] = [];
-  for (const e of included) {
-    if (mode === "merge") {
-      const sig = entrySignature(e);
-      if (existingSigs.has(sig) || existingNames.has(`${e.time ?? ""}|${normalizeFoodName(e.mealName)}`)) {
+  for (const { entry: e, action } of plan) {
+    switch (action.kind) {
+      case "insert":
+        foodRows.push({
+          id: newId("food"),
+          date,
+          order: order++,
+          entryNumber: e.entryNumber,
+          ...foodValuesFrom(e),
+          source: "import",
+          importId,
+          corrected: false,
+          correctedFields: [],
+          original: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        break;
+      case "update":
+        // The entry now reflects (and belongs to) the newest report.
+        tx.update("foodEntries", action.existing.id, { ...foodValuesFrom(e), importId }, action.existing.updatedAt);
+        result.updated.food++;
+        break;
+      case "keep-corrected":
         result.skipped.food++;
-        continue;
-      }
+        result.skipped.correctedFood++;
+        break;
+      default:
+        result.skipped.food++;
     }
-    foodRows.push({
-      id: newId("food"),
-      date,
-      time: e.time,
-      order: order++,
-      entryNumber: e.entryNumber,
-      mealCategory: e.mealCategory,
-      mealLabel: e.mealLabel,
-      mealName: e.mealName.trim(),
-      description: e.description,
-      quantity: e.quantity,
-      brand: e.brand,
-      calories: e.calories,
-      protein: e.protein,
-      carbs: e.carbs,
-      fat: e.fat,
-      fiber: e.fiber,
-      foodScore: e.foodScore,
-      foodScoreScale: e.foodScoreScale,
-      approximateFields: e.approximateFields,
-      source: "import",
-      importId,
-      corrected: false,
-      correctedFields: [],
-      original: null,
-      notes: null,
-      createdAt: now,
-      updatedAt: now,
-    });
   }
   tx.insert("foodEntries", foodRows as unknown as Record<string, unknown>[]);
   result.added.food = foodRows.length;
@@ -312,30 +340,43 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
       });
       result.added.activity = true;
     } else {
-      // Fill blank fields only; never overwrite values already stored.
+      // Text reports fill blank fields only. JSON reports arrive through the
+      // day, so imported values take the newer reading, except fields the
+      // user corrected or values entered by hand.
+      const latestWins = isJson && existingActivity.source === "import";
       const patch: Partial<ActivityEntry> = {};
+      let filled = false;
       for (const [k, val] of Object.entries(a) as [keyof typeof a, number | null][]) {
-        if (val === null) continue;
-        if (existingActivity[k] === null) (patch as Record<string, number>)[k] = val;
-        else if (existingActivity[k] !== val) result.skipped.activityFields.push(k);
+        if (val === null || existingActivity[k] === val) continue;
+        if (existingActivity[k] === null) {
+          (patch as Record<string, number>)[k] = val;
+          filled = true;
+        } else if (latestWins && !existingActivity.correctedFields.includes(k)) {
+          (patch as Record<string, number>)[k] = val;
+          result.updated.activity = true;
+        } else result.skipped.activityFields.push(k);
       }
       if (Object.keys(patch).length) {
-        tx.update("activityEntries", existingActivity.id, patch, existingActivity.updatedAt);
-        result.added.activity = true;
+        tx.update("activityEntries", existingActivity.id, latestWins ? { ...patch, importId } : patch, existingActivity.updatedAt);
+        result.added.activity = filled;
       }
     }
   }
 
   /* -------------------------- workouts -------------------------- */
+  const library = workouts.some((w) => w.exercises?.length) ? await selectAll<ExerciseDefinition>("exerciseLibrary", { fields: ["name"] }) : [];
+  const libraryId = new Map(library.map((x) => [x.name.trim().toLowerCase(), x.id]));
   for (const w of workouts) {
-    if (mode === "merge" && existingSessions.some((s) => s.type === w.type && s.durationMin === w.durationMin && s.distanceKm === w.distanceKm)) {
+    const sameStats = (s: WorkoutSession) => s.type === w.type && s.durationMin === w.durationMin && s.distanceKm === w.distanceKm;
+    const sameNamed = (s: WorkoutSession) => !!w.startTime && s.startTime === w.startTime && normalizeFoodName(s.name) === normalizeFoodName(w.name);
+    if ((mode === "merge" || (isJson && mode === "new")) && existingSessions.some((s) => sameStats(s) || sameNamed(s))) {
       result.skipped.workouts++;
       continue;
     }
     const session: WorkoutSession = {
       id: newId("ws"),
       date,
-      startTime: null,
+      startTime: w.startTime ?? null,
       name: w.name,
       type: w.type,
       durationMin: w.durationMin,
@@ -351,14 +392,44 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
     };
     tx.insert("workoutSessions", session as unknown as Record<string, unknown>);
     result.added.workouts++;
+    (w.exercises ?? []).forEach((ex, i) => {
+      const exId = newId("wx");
+      tx.insert("workoutExercises", {
+        id: exId,
+        sessionId: session.id,
+        exerciseId: libraryId.get(ex.name.trim().toLowerCase()) ?? null,
+        name: ex.name,
+        muscleGroup: ex.muscleGroup,
+        order: i,
+        notes: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      tx.insert(
+        "workoutSets",
+        ex.sets.map((set, n) => ({
+          id: newId("set"),
+          sessionId: session.id,
+          workoutExerciseId: exId,
+          setNumber: n + 1,
+          reps: set.reps,
+          weightKg: set.weightKg,
+          restSec: null,
+          notes: null,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      );
+    });
   }
 
   /* --------------------------- weight --------------------------- */
+  const weightTime = report.extras?.weightTime ?? null;
   if (recordWeight && report.metadata.weightKg !== null && !existingWeights.length) {
     tx.insert("weightEntries", {
       id: newId("w"),
       date,
-      time: null,
+      time: weightTime,
       weightKg: report.metadata.weightKg,
       source: "import",
       importId,
@@ -367,10 +438,87 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
       updatedAt: now,
     });
     result.added.weight = true;
+  } else if (recordWeight && isJson && report.metadata.weightKg !== null) {
+    // Gemini corrected a weigh-in it reported earlier the same day.
+    const prev = existingWeights.find((w) => w.source === "import");
+    if (prev && existingWeights.length === 1 && prev.weightKg !== report.metadata.weightKg) {
+      tx.update("weightEntries", prev.id, { weightKg: report.metadata.weightKg, time: weightTime ?? prev.time, importId }, prev.updatedAt);
+      result.updated.weight = true;
+    }
   }
+
+  /* ---------------------------- extras ---------------------------- */
+  if (report.extras) await addExtras(tx, report, date, importId, now, result);
 
   await tx.commit();
   return result;
+}
+
+/**
+ * Body measurements, water, sleep, wellness and supplements from a JSON report.
+ * Each is "latest wins" for rows a report created; rows entered by hand are
+ * never overwritten (wellness, one row per day, only has its blanks filled).
+ */
+async function addExtras(tx: Tx, report: ParsedReport, date: ISODate, importId: string, now: string, result: CommitResult) {
+  const x = report.extras!;
+  const tag = importNoteTag(importId);
+  const onDate = <T>(table: "bodyMeasurements" | "hydrationEntries" | "sleepEntries" | "wellnessEntries" | "supplementEntries", want: boolean) =>
+    want ? selectAll<T>(table, { where: (q) => q.eq("date", date) }) : Promise.resolve([] as T[]);
+  const [measurements, water, sleep, wellness, supplements] = await Promise.all([
+    onDate<BodyMeasurement>("bodyMeasurements", !!x.bodyMeasurements),
+    onDate<HydrationEntry>("hydrationEntries", x.hydrationMl !== null),
+    onDate<SleepEntry>("sleepEntries", !!x.sleep),
+    onDate<WellnessEntry>("wellnessEntries", !!x.wellness),
+    onDate<SupplementEntry>("supplementEntries", x.supplements.length > 0),
+  ]);
+  const nonNull = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null)) as Partial<T>;
+
+  if (x.bodyMeasurements) {
+    const prev = measurements.find((m) => m.source === "import");
+    if (prev) tx.update("bodyMeasurements", prev.id, { ...nonNull(x.bodyMeasurements), note: tag }, prev.updatedAt);
+    else tx.insert("bodyMeasurements", { id: newId("bm"), date, ...x.bodyMeasurements, source: "import", note: tag, createdAt: now, updatedAt: now });
+    result.extras.push("body measurements");
+  }
+
+  if (x.hydrationMl !== null) {
+    // Gemini reports the day's water so far: one imported row holds the latest total.
+    const prev = water.filter((w) => w.source === "import");
+    if (!(prev.length === 1 && prev[0].amountMl === x.hydrationMl)) {
+      tx.delete("hydrationEntries", prev.map((w) => w.id));
+      tx.insert("hydrationEntries", { id: newId("h2o"), date, time: null, amountMl: x.hydrationMl, source: "import", note: tag, createdAt: now, updatedAt: now });
+      result.extras.push("water");
+    }
+  }
+
+  if (x.sleep) {
+    const prev = sleep.find((s) => s.source === "import");
+    if (prev) tx.update("sleepEntries", prev.id, { ...x.sleep, note: tag }, prev.updatedAt);
+    else tx.insert("sleepEntries", { id: newId("slp"), date, ...x.sleep, source: "import", note: tag, createdAt: now, updatedAt: now });
+    result.extras.push("sleep");
+  }
+
+  if (x.wellness) {
+    const prev = wellness[0];
+    if (!prev) {
+      tx.insert("wellnessEntries", { id: newId("wel"), date, ...x.wellness, note: tag, createdAt: now, updatedAt: now });
+      result.extras.push("wellness");
+    } else {
+      const fromReport = isImportTag(prev.note);
+      const patch = Object.fromEntries(
+        Object.entries(nonNull(x.wellness)).filter(([k, v]) => (fromReport ? prev[k as keyof typeof x.wellness] !== v : prev[k as keyof typeof x.wellness] === null)),
+      );
+      if (Object.keys(patch).length) {
+        tx.update("wellnessEntries", prev.id, fromReport ? { ...patch, note: tag } : patch, prev.updatedAt);
+        result.extras.push("wellness");
+      }
+    }
+  }
+
+  const fresh = x.supplements.filter((s) => !supplements.some((p) => p.name.trim().toLowerCase() === s.name.trim().toLowerCase() && (p.time ?? null) === s.time));
+  if (fresh.length) {
+    tx.insert("supplementEntries", fresh.map((s) => ({ id: newId("sup"), date, ...s, note: tag, createdAt: now, updatedAt: now })));
+    result.extras.push(`${fresh.length} supplement${fresh.length > 1 ? "s" : ""}`);
+  }
 }
 
 /**
@@ -382,8 +530,14 @@ export async function deleteImport(importId: string): Promise<void> {
     selectAll<WorkoutSession>("workoutSessions", { fields: ["importId"], where: (q) => q.eq("import_id", importId) }),
     selectAll<DailyNutritionSummary>("dailyNutritionSummaries", { fields: ["importId"], where: (q) => q.eq("import_id", importId) }),
   ]);
+  const tag = importNoteTag(importId);
   const tx = new Tx()
     .deleteWhere("foodEntries", { importId })
+    .deleteWhere("bodyMeasurements", { note: tag })
+    .deleteWhere("hydrationEntries", { note: tag })
+    .deleteWhere("sleepEntries", { note: tag })
+    .deleteWhere("wellnessEntries", { note: tag })
+    .deleteWhere("supplementEntries", { note: tag })
     .deleteWhere("activityEntries", { importId })
     .deleteWhere("weightEntries", { importId })
     .delete("workoutSessions", sessions.map((s) => s.id))

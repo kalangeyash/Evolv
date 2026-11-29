@@ -10,6 +10,7 @@ import { NUTRIENT_KEYS } from "@/lib/db/types";
 import type { Issue, ParsedEntry, ParsedReport } from "./normalize";
 import { emptyNutrients } from "./normalize";
 import { isISODate } from "@/lib/utils/dates";
+import { extrasSummary } from "./json";
 
 export type TotalStatus =
   | "match" // identical
@@ -88,9 +89,19 @@ export function compareTotals(
   });
 }
 
-export function validateReport(report: ParsedReport): ValidationResult {
+export interface ValidateOptions {
+  /**
+   * For reports whose totals cover the whole day (JSON reports): every food
+   * entry the day will hold after this import. Totals are then compared
+   * against the day, not just the entries in this report.
+   */
+  dayEntries?: Pick<ParsedEntry, NutrientKey>[];
+}
+
+export function validateReport(report: ParsedReport, opts: ValidateOptions = {}): ValidationResult {
   const included = report.entries.filter((e) => e.include);
-  const { totals, missing } = sumEntries(included);
+  const dayScope = report.totalsScope === "day";
+  const { totals, missing } = sumEntries(dayScope && opts.dayEntries ? opts.dayEntries : included);
   const comparisons = compareTotals(totals, report.reportedTotals, missing);
 
   const all: Issue[] = [...report.issues];
@@ -117,14 +128,28 @@ export function validateReport(report: ParsedReport): ValidationResult {
   if (!dateOk && !filtered.some((i) => i.field === "date" && i.level === "error")) {
     filtered.push({ level: "error", field: "date", message: "A valid report date is required." });
   }
-  if (!included.length && !report.activity && !report.workouts.some((w) => w.include)) {
-    filtered.push({ level: "error", message: "Nothing to import: no food entries, activity or workouts are included." });
+  const hasData =
+    included.length > 0 ||
+    !!report.activity ||
+    report.workouts.some((w) => w.include) ||
+    (report.format === "json" && (report.metadata.weightKg !== null || extrasSummary(report).length > 0));
+  if (!hasData) {
+    if (report.format === "json" && (report.notes.length || report.uncertainties.length || report.energyBalanceText)) {
+      filtered.push({ level: "warning", message: "This report has no food, activity, workouts or weigh-in. Only its notes will be saved, in import history." });
+    } else {
+      filtered.push({ level: "error", message: "Nothing to import: no food entries, activity or workouts are included." });
+    }
   }
-  for (const c of comparisons) {
-    if (c.status === "mismatch") {
+  // A day-scope total can only be checked once the day's existing entries are known.
+  if (!dayScope || opts.dayEntries) {
+    for (const c of comparisons) {
+      if (c.status !== "mismatch") continue;
+      const sign = c.difference! > 0 ? "+" : "";
       filtered.push({
         level: "warning",
-        message: `${c.key}: entries add up to ${c.calculated}, but the report's total is ${c.reported} (difference ${c.difference! > 0 ? "+" : ""}${c.difference}).`,
+        message: dayScope
+          ? `${c.key}: after this import the day adds up to ${c.calculated} in EVOLV, but Gemini's running total is ${c.reported} (difference ${sign}${c.difference}). An earlier reply may not have been imported.`
+          : `${c.key}: entries add up to ${c.calculated}, but the report's total is ${c.reported} (difference ${sign}${c.difference}).`,
       });
     }
   }

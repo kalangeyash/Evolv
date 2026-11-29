@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Gemini JSON import:** the Import page reads Gemini's structured JSON (schema `evolv.v2`; `evolv.v1` still reads; see IMPORT_FORMAT.md and GEMINI_INSTRUCTIONS.md) alongside text reports. One reply per message builds the day: re-sent entry numbers update their entry (your corrections are kept), Gemini's running day total is checked against EVOLV's, and strength sets, body measurements, water, sleep, wellness and supplements are saved. Several replies can be pasted at once.
+- **Food breakdown:** each imported entry keeps its items (portion, weight, macros), protein-rich flag, fiber level and assumptions. Shown in the import preview, as chips in the Food Journal and in full when an entry is opened.
+- **Gemini's analysis:** weigh-in comparison, BMR/TDEE/net ranges, target variance, the day's meal table, Apple Watch awards, strengths, watch-outs and next steps are stored with the import and shown in the preview and in import history. Meals in the day table that were never imported are filled in.
+- **Database:** migration `20261130000000_report_details.sql` adds nullable `details` jsonb to `food_entries` and `daily_imports`. Apply it before deploying; until then imports work without saving those details.
+
 ## 2.0.0 — 2026-11-29
 
 EVOLV moves from browser-only storage to a private cloud database, so the same data appears on every device you sign in on.

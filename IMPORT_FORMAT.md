@@ -4,7 +4,37 @@ EVOLV reads the daily journal you get from Gemini. The parser is deterministic a
 
 Parser code: `src/lib/parser/` (version shown in Settings).
 
-## Recognised content
+## Gemini JSON reports (recommended)
+
+Gemini can end every reply with one JSON block (schema `evolv.v2`; the older `evolv.v1` still imports). The instructions that make it do so are in [GEMINI_INSTRUCTIONS.md](GEMINI_INSTRUCTIONS.md). EVOLV detects the block automatically (code: `src/lib/parser/json.ts`). You can paste the whole reply, only the block, or several replies from the same day at once (later replies win).
+
+| JSON | Stored as |
+|---|---|
+| `entries[]` | Food entries. `entry_number` identifies the entry for the whole day; `approximate` marks values with `~`; `food_score` is out of 10 |
+| `entries[].items`, `is_protein_rich`, `fiber_level`, `assumptions` | The entry's food breakdown (`food_entries.details`), shown in the preview, as chips in the Food Journal and in full when an entry is opened. Items that do not add up to the entry are flagged |
+| `day_totals.consumed` / `targets` | Gemini's **running total for the day** and its targets, stored with the import. Compared with EVOLV's day total after the import, not with this reply's entries. `0` with `entries_count: 0` means nothing was logged and is stored as blank |
+| `day_totals.meal_rows` | Gemini's table of every meal of the day. A row whose meal the day does not hold yet (by entry number, time or name) is added from its totals; the rest are shown as already saved. So an `end_of_day_report` alone can fill meals whose replies were never imported |
+| `day_totals.variance`, `weight.previous_*` / `baseline_*` / `delta_*`, `energy_balance` ranges, `activity.awards`, `insights` | Gemini's analysis (`daily_imports.details`), shown in the preview and under **Details** in import history. Reference only: EVOLV calculates its own totals, trends and energy figures |
+| `weight` | A weigh-in, only when `measured_today` is not `false` |
+| `activity` | Apple Watch activity |
+| `workouts[]` | Workout sessions; `exercises[].sets[]` become exercises and sets (linked to the exercise library by name) |
+| `body_measurements`, `hydration_ml`, `sleep`, `wellness`, `supplements` | The matching tables. Sleep `start`/`end` are IST times; a start later than the end is the night before |
+| `notes`, `uncertainties`, `clarification_question` | Kept with the import. A pending clarification question is flagged in the preview |
+
+Values are read leniently: `"~620 kcal"` and `"30–35"` work like in text reports, unknown meal categories and workout types are mapped onto EVOLV's, and out-of-range values (a wellness score of 9) are left blank with a warning. Gemini's original field names (`meal_slot`, `meal_title`, `health_score`, `nutrition.calories_kcal`, `estimated_weight_g_or_ml`, `remaining_or_variance`, `{ actual, goal }` activity pairs, `estimated_*_kcal_range`, `watchouts_and_adjustments`, …) are read too. Unknown top-level fields are listed as not imported.
+
+**One reply per message.** When the day already has an import, a JSON reply defaults to *Add to the day*, and the preview marks each entry *New*, *Updates saved entry #n*, *Already saved* or *Kept: you corrected it*:
+
+- An `entry_number` already imported for the date **updates** that entry (and it then belongs to the newest import). Entries you corrected in EVOLV are kept as you left them. Manual entries are never matched.
+- New entry numbers are added. Unchanged re-sends are skipped.
+- Imported activity, a same-day imported weigh-in, water (a running total), sleep and body measurements take the newer values; fields you corrected and records you entered by hand are kept. Wellness fills only blanks on a row you entered yourself.
+- A workout with the same name and start time (or the same type, duration and distance) is not added twice.
+
+*Replace the day* still removes everything earlier imports added for the date first. Deleting an import removes the food, activity, workouts, weigh-in, measurements, water, sleep, wellness and supplements it created or last updated.
+
+**Database:** the breakdown and analysis need migration `20261130000000_report_details.sql`. Until it is applied, imports still work; only those two `details` fields are not saved.
+
+## Recognised content (text reports)
 
 | Area | Examples it understands |
 |---|---|

@@ -11,6 +11,7 @@ import { Field, Input, Select, Textarea, numToInput, parseInputNumber } from "@/
 import { Callout, SourceBadge } from "@/components/ui/feedback";
 import { MEAL_LABELS, NUTRIENT_LABELS, NUTRIENT_UNITS, fmt } from "@/lib/utils/format";
 import { formatDay, isISODate } from "@/lib/utils/dates";
+import { FoodDetailsView } from "@/components/food/food-details";
 import { detectBrand } from "@/lib/parser/labels";
 
 interface Draft {
@@ -145,6 +146,13 @@ export function FoodEntryDialog({
               {entry.mealLabel ? <span>Report label: {entry.mealLabel}</span> : null}
               {entry.approximateFields.length ? <span>Approximate in report: {entry.approximateFields.join(", ")}</span> : null}
             </div>
+          ) : null}
+          {entry?.details ? (
+            <details className="mb-4 rounded-[10px] border border-line p-3" open>
+              <summary className="cursor-pointer text-[13px] font-medium">Breakdown from Gemini</summary>
+              <FoodDetailsView details={entry.details} className="mt-2" />
+              <p className="mt-2 text-[11.5px] text-faint">Kept as reported. Editing the totals below does not change it.</p>
+            </details>
           ) : null}
           {entry?.corrected && entry.original ? (
             <Callout tone="info" title="Corrected from the imported values" className="mb-4">

@@ -23,6 +23,7 @@ import { ChartFrame, ChartTooltip, Legend } from "@/components/ui/chart";
 import { FoodEntryDialog } from "@/components/food/food-entry-dialog";
 import { NUTRIENT_COLOR, NutrientProgressList } from "@/components/food/nutrient-progress";
 import { sortEntries } from "@/components/food/meal-timeline";
+import { FoodDetailChips } from "@/components/food/food-details";
 import { useDateFromQuery } from "@/hooks/use-date-query";
 
 export function JournalView() {
@@ -142,6 +143,7 @@ function EntryRow({ e, onOpen, showDate }: { e: FoodEntry; onOpen: (e: FoodEntry
           {e.quantity ? <span className="max-w-full truncate">{e.quantity}</span> : null}
           {e.brand ? <span>{e.brand}</span> : null}
           <SourceBadge source={e.source} corrected={e.corrected} />
+          <FoodDetailChips details={e.details} />
         </span>
         {e.description ? <span className="mt-1 line-clamp-2 block text-[12.5px] text-faint">{e.description}</span> : null}
       </span>
