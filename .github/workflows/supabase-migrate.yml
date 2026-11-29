@@ -1,0 +1,38 @@
+name: Apply database migrations to Supabase (manual)
+
+# Applies supabase/migrations/*.sql to the production project. Manual on
+# purpose: schema changes to the live database should be deliberate.
+#
+# Required repository secrets:
+#   SUPABASE_ACCESS_TOKEN  personal access token (supabase.com → Account → Access Tokens)
+#   SUPABASE_PROJECT_REF   the project id (the xxxx in https://xxxx.supabase.co)
+#   SUPABASE_DB_PASSWORD   the database password
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only show what would be applied"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: production-database
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Push migrations
+        run: pnpm exec supabase db push ${{ inputs.dry_run && '--dry-run' || '' }}

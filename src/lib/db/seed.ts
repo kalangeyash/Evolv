@@ -20,7 +20,7 @@ export const EPOCH_DATE = "1970-01-01";
 
 export function initialProfile(now: string): UserProfile {
   return {
-    id: "primary",
+    id: newId(),
     displayName: null,
     dateOfBirth: null,
     ageYears: null,
@@ -78,7 +78,7 @@ export function initialGoals(now: string): GoalVersion {
 
 export function initialSettings(now: string): AppSettings {
   return {
-    id: "app",
+    id: newId(),
     theme: "dark",
     dashboardWidgets: [
       { id: "intakeLine", visible: true },

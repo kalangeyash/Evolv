@@ -1,11 +1,12 @@
 "use client";
 import * as React from "react";
-import Link from "next/link";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster, toast } from "sonner";
 import { useBackupStatus } from "@/components/backup-banner";
+import { AuthProvider } from "@/components/auth/auth-provider";
 import { updateSettings } from "@/lib/db/repos";
 import { notificationsSupported } from "@/lib/utils/platform";
-import { getDb, requestPersistentStorage } from "@/lib/db/db";
+import { createQueryClient } from "@/lib/sync/query-client";
 import { useSettings } from "@/hooks/use-data";
 
 export const THEME_KEY = "evolv-theme";
@@ -22,10 +23,11 @@ export function applyTheme(theme: "dark" | "light" | "system") {
   }
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#101211" : "#f3f4ef");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0b0c0b" : "#f3f4ef");
 }
 
-function ThemeSync() {
+/** Applies the theme saved in the account (signed-in only). */
+export function ThemeSync() {
   const settings = useSettings();
   React.useEffect(() => {
     if (settings?.theme) applyTheme(settings.theme);
@@ -38,7 +40,7 @@ function ThemeSync() {
  * at most once every 20 hours, and only while EVOLV is open: without a
  * server, a static web app cannot wake itself up to notify.
  */
-function BackupNotifier() {
+export function BackupNotifier() {
   const s = useBackupStatus();
   React.useEffect(() => {
     if (!s?.status.due || !s.settings.backupNotifications) return;
@@ -79,61 +81,25 @@ function ServiceWorker() {
   return null;
 }
 
-type DbState = "checking" | "ready" | "error";
-
-/** Opens IndexedDB once and blocks the UI with an explanation if it is unavailable. */
-function DatabaseGate({ children }: { children: React.ReactNode }) {
-  const [state, setState] = React.useState<DbState>("checking");
-  const [message, setMessage] = React.useState("");
-  React.useEffect(() => {
-    getDb()
-      .open()
-      .then(() => {
-        setState("ready");
-        void requestPersistentStorage();
-      })
-      .catch((err: Error) => {
-        setState("error");
-        setMessage(err?.message ?? "Unknown error");
-      });
-  }, []);
-  if (state === "error") {
-    return (
-      <div className="flex min-h-dvh items-center justify-center p-6">
-        <div className="max-w-md rounded-[14px] border border-line bg-surface p-6">
-          <h1 className="font-display text-xl font-semibold">EVOLV cannot open its local database</h1>
-          <p className="mt-2 text-sm text-muted">
-            EVOLV stores everything in this browser&apos;s IndexedDB. It is unavailable, which usually happens in private browsing or when site storage is blocked.
-            Open EVOLV in a normal window or allow site data, then reload.
-          </p>
-          <p className="mt-3 rounded-md bg-surface-2 p-2 text-xs text-faint">{message}</p>
-          <Link href="/" className="mt-4 inline-block text-sm font-medium text-accent-text" onClick={() => window.location.reload()}>
-            Reload
-          </Link>
-        </div>
-      </div>
-    );
-  }
-  return <>{children}</>;
-}
-
 export function Providers({ children }: { children: React.ReactNode }) {
+  // One cache per page load, in memory only.
+  const [queryClient] = React.useState(createQueryClient);
   return (
-    <DatabaseGate>
-      <ThemeSync />
-      <BackupNotifier />
-      <ServiceWorker />
-      {children}
-      <Toaster
-        position="top-center"
-        toastOptions={{
-          classNames: {
-            toast: "!bg-surface !border-line !text-text !rounded-[12px] !shadow-xl",
-            description: "!text-muted",
-            actionButton: "!bg-accent !text-accent-ink !font-semibold",
-          },
-        }}
-      />
-    </DatabaseGate>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <ServiceWorker />
+        {children}
+        <Toaster
+          position="top-center"
+          toastOptions={{
+            classNames: {
+              toast: "!bg-surface !border-line !text-text !rounded-[12px] !shadow-xl",
+              description: "!text-muted",
+              actionButton: "!bg-accent !text-accent-ink !font-semibold",
+            },
+          }}
+        />
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }

@@ -1,10 +1,37 @@
 # EVOLV — project status
 
-_Last updated: 2026-11-25 (v1.0.1, `development` branch)_
+_Last updated: 2026-11-29 (v2.0.0, cloud migration)_
 
-"Complete" means implemented **and** verified by the test or check named next to it. Interface-only work is never counted as complete.
+"Complete" means implemented **and** verified by the test or check named next to it.
 
-## v1.0.1 validation tasks
+## v2.0.0 — Supabase cloud migration
+
+| Phase | Status | Verified by |
+|---|---|---|
+| 1. Audit + schema | Done | Schema applied locally, in CI and to the production project; DATABASE_SCHEMA.md |
+| 2. Auth + RLS | Done | `security.cloud.test.ts` (122 tests, all tables, two accounts + anonymous). On production: RLS on all 21 tables, 4 owner policies on each of the 19 data tables, zero anon grants, API refuses anonymous reads and RPCs (checked directly). |
+| 3. Cloud repositories + migration | Done | `persist`, `migration` cloud suites; idempotent retry, verification report |
+| 4. Persistence replaced throughout | Done | No Dexie or IndexedDB in app code (Dexie is a dev dependency for the v1 test fixture only); e2e on every page |
+| 5. Cross-device sync | Done | `sync.cloud.test.ts` (two signed-in clients, Realtime), e2e with two browser contexts |
+| 6. Backup and restore | Done | `backup.cloud.test.ts` (v1 and v2 files, cross-account, atomic) |
+| 7. IndexedDB runtime removed | Done | Only the read-only legacy reader remains, used for migration |
+| 8. Deployment + regression | Done locally and in CI; live checks pending | Production build with your project, 44/44 e2e across 4 browsers; GitHub Actions secrets set. Manual checks of login, logout, refresh and password reset on the live site are still needed (email delivery). |
+| 9. Security audit | Done | Secret-key guard (build + client), bundle scanned for secrets, CSP, SW never caches API, no trackers, no record contents in errors |
+
+### Owner actions still needed
+- Supabase → Authentication → URL Configuration: Site URL `https://kalangeyash.github.io/Evolv/`, redirect `https://kalangeyash.github.io/Evolv/**` (and `http://localhost:3000/**`).
+- After confirming your account works: turn off new sign-ups in Supabase and set repo variable `NEXT_PUBLIC_EVOLV_ALLOW_SIGNUP=false`.
+- Reset the database password (it was shared in a chat session).
+- Open the deployed site in each browser that holds EVOLV 1.x data and run "Move my data from this browser".
+- Record the 90.0 kg starting weigh-in on its real date (no report states the date).
+
+### Known limitations
+- Viewing and saving data needs an internet connection (by design: no health data is stored on the device).
+- Free Plan: the project pauses after about a week without use; there are no restorable provider backups (use JSON backups).
+- Password reset links work only in the browser that requested them (PKCE).
+- Hydration, sleep, wellness, supplements, food library and daily notes are stored and backed up, but have no screens yet.
+
+## v1.0.1 validation tasks (history)
 
 | Task | Status | What was done and verified |
 |---|---|---|

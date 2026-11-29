@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.0 — 2026-11-29
+
+EVOLV moves from browser-only storage to a private cloud database, so the same data appears on every device you sign in on.
+
+- **Cloud database (Supabase PostgreSQL):** 19 normalized tables; exact `NUMERIC` nutrients and measurements; `DATE` days; composite foreign keys; constraints for ranges, enumerations and natural keys. IndexedDB/Dexie is no longer used for data.
+- **Accounts:** sign in, registration, password reset by email, sessions that survive reloads, protected pages, an Account page (change password, sign out here or everywhere), and optional single-owner mode.
+- **Security:** Row Level Security on every table, so each account can only ever touch its own rows; ownership cannot be changed; no anonymous access. The build refuses secret keys, a Content-Security-Policy limits connections to your Supabase project, and the service worker never caches data.
+- **Sync across devices:** saves appear on your other devices within moments (Realtime), with a check whenever EVOLV regains focus or reconnects. Edits made from a stale screen are rejected rather than overwriting newer data.
+- **Reliability:** every multi-record save (report import, workout, restore) is one database transaction, and a retried save after a dropped connection is never applied twice.
+- **Moving your data:** the first sign-in in a browser that holds EVOLV 1.x data offers to move it. It is verified (every record, link and day's nutrition totals) before the old copy can be removed, and days already in your account are not duplicated.
+- **Backups:** format 2 includes every table and the owner account; EVOLV 1.x backup files still restore; restores are all-or-nothing.
+- **Offline:** a clear connection indicator; nothing is ever "saved" while offline; a reload without a connection explains that data needs one, and continues automatically.
+- **Settings:** a cloud database card with connection status, your record counts, database size against the Free Plan limit, and plain notes on Free Plan pausing and backups.
+- **Fixes:** "Start fresh" no longer records an invented 90 kg weigh-in dated the setup day. Report headers like `Morning Weigh-In: 88.0 kg (…)` are now read (the weight is today's, not the previous or starting weight mentioned on the same line).
+- **UI redesign (in progress):** grouped navigation, command palette, quick add and new UI primitives. See V2_PLAN.md.
+
 ## 1.0.1 — 2026-11-25
 
 Validation and reliability release. No database migration; existing data is untouched.

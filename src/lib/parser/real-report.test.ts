@@ -5,13 +5,12 @@
  * They must not be edited to make the test pass; if a value differs, the
  * parser is wrong. The report text itself is personal data, kept in the
  * git-ignored folder src/test/fixtures/private/. Without it, this suite is skipped.
+ * Persistence of the same report is checked in real-report.cloud.test.ts.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseReport, validateReport } from ".";
-import { resetDbForTests, getDb } from "@/lib/db/db";
-import { checkDuplicates, commitImport } from "@/lib/import/persist";
 
 const dir = join(process.cwd(), "src/test/fixtures/private");
 const file = ["report-2026-11-25.md", "report-2026-11-25.txt"].map((f) => join(dir, f)).find(existsSync);
@@ -68,19 +67,5 @@ describe.skipIf(!file)("actual 25 Nov 2026 report", () => {
   it("leaves no unrecognised lines and no blocking errors", () => {
     expect(v.errors).toEqual([]);
     expect(report.unrecognized).toEqual([]);
-  });
-
-  describe("persistence", () => {
-    beforeEach(async () => {
-      await resetDbForTests();
-    });
-    it("imports, persists, and detects the duplicate", async () => {
-      await commitImport({ report, rawText: RAW, mode: "new", totalsChoice: "calculated", recordWeight: false });
-      const db = getDb();
-      expect(await db.foodEntries.where("date").equals(SOURCE.date).count()).toBe(SOURCE.entries);
-      expect((await db.activityEntries.where("date").equals(SOURCE.date).first())?.steps).toBe(SOURCE.activity.steps);
-      const dup = await checkDuplicates(report, RAW);
-      expect(dup.identical).not.toBeNull();
-    });
   });
 });

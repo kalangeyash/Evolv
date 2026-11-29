@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import { useLiveQuery } from "dexie-react-hooks";
+import { useQuery } from "@tanstack/react-query";
 import { HardDriveDownload } from "lucide-react";
 import { useSettings } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
@@ -34,7 +34,12 @@ function useNow() {
 export function useBackupStatus() {
   const settings = useSettings();
   const now = useNow();
-  const changes = useLiveQuery(() => (settings ? changesSince(settings.lastBackupAt) : Promise.resolve(undefined)), [settings?.lastBackupAt]);
+  const changes = useQuery({
+    queryKey: ["backupChanges", settings?.lastBackupAt ?? null],
+    queryFn: () => changesSince(settings!.lastBackupAt),
+    enabled: !!settings,
+    meta: { tables: ["foodEntries", "dailyImports", "activityEntries", "weightEntries", "bodyMeasurements", "workoutSessions", "goalVersions", "userProfiles", "hydrationEntries", "sleepEntries", "wellnessEntries", "supplementEntries", "dailyNotes"] },
+  }).data;
   if (!settings || changes === undefined) return null;
   return { settings, status: backupStatus(settings, changes, now) };
 }
@@ -51,7 +56,7 @@ export function BackupBanner() {
         <HardDriveDownload className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
         <span>
           <strong className="font-semibold">{daysSince === null ? "You have not backed up EVOLV yet." : `Last backup was ${daysSince} days ago.`}</strong>{" "}
-          {changes} record{changes === 1 ? "" : "s"} changed since then and exist only in this browser.
+          {changes} record{changes === 1 ? "" : "s"} changed since then. Your cloud account is the live copy; a backup file is your own copy outside it.
         </span>
       </p>
       <div className="flex shrink-0 gap-2">

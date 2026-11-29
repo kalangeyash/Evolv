@@ -5,7 +5,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import type { FoodEntry, MealCategory } from "@/lib/db/types";
 import { MEAL_CATEGORIES } from "@/lib/db/types";
 import { useUI } from "@/stores/ui-store";
-import { useAllFood, useFoodForDate, useGoals, useOverrideForDate, useSettings } from "@/hooks/use-data";
+import { useFoodForDate, useFoodRange, useGoals, useOverrideForDate, useSettings } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
 import { clearTotalsOverride } from "@/lib/db/repos";
 import { goalsForDate } from "@/lib/analytics/goals";
@@ -159,12 +159,15 @@ function EntryRow({ e, onOpen, showDate }: { e: FoodEntry; onOpen: (e: FoodEntry
   );
 }
 
+/** Search reads only the chosen date range from the cloud (default: last 30 days). */
+const SEARCH_FALLBACK_START = "2000-01-01";
+
 function SearchPanel({ onOpen }: { onOpen: (e: FoodEntry) => void }) {
-  const all = useAllFood();
   const [q, setQ] = React.useState("");
   const [cat, setCat] = React.useState<MealCategory | "all">("all");
   const [from, setFrom] = React.useState(shiftDate(todayISO(), -29));
   const [to, setTo] = React.useState(todayISO());
+  const all = useFoodRange(isISODate(from) ? from : SEARCH_FALLBACK_START, isISODate(to) ? to : todayISO());
   if (!all) return <LoadingBlock />;
   const needle = q.trim().toLowerCase();
   const results = all
@@ -215,14 +218,15 @@ function SearchPanel({ onOpen }: { onOpen: (e: FoodEntry) => void }) {
   );
 }
 
+/** Frequently eaten foods over the last 12 months. */
 function FrequentPanel() {
-  const all = useAllFood();
+  const all = useFoodRange(shiftDate(todayISO(), -364), todayISO());
   if (!all) return <LoadingBlock />;
   const list = frequentFoods(all, 30);
   if (!list.length) return <EmptyState title="No history yet" body="Foods you log repeatedly will appear here with their typical values." />;
   return (
     <Card>
-      <CardHeader title="Frequently eaten" description="Averages of what was recorded each time. EVOLV never fills in values for new foods from this list." />
+      <CardHeader title="Frequently eaten" description="Foods logged in the last 12 months, with averages of what was recorded each time. EVOLV never fills in values for new foods from this list." />
       <CardBody>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-[13.5px]">
@@ -256,11 +260,11 @@ function FrequentPanel() {
 }
 
 function MealAnalytics() {
-  const all = useAllFood();
   const [days, setDays] = React.useState<7 | 30 | 90>(30);
-  if (!all) return <LoadingBlock />;
   const end = todayISO();
   const start = shiftDate(end, -(days - 1));
+  const all = useFoodRange(start, end);
+  if (!all) return <LoadingBlock />;
   const inRange = all.filter((e) => e.date >= start && e.date <= end);
   const loggedDays = new Set(inRange.map((e) => e.date)).size;
   const breakdown = mealBreakdown(inRange);
