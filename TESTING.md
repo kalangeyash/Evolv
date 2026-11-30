@@ -41,7 +41,27 @@ The e2e suite covers:
 - theme persistence;
 - no horizontal overflow on mobile.
 
-## Results at the last run (2026-11-29, v2.0.0)
+### Apple Health
+
+| Suite | Command | Covers |
+|---|---|---|
+| `src/lib/health/health.test.ts` (unit) | `pnpm test` | Timezone days; activity reconciliation (manual > Apple Health > import, per field); weights and measurements filling gaps only; workout matching (time, duration, ambiguous matches refused); no invented sets; dietary data reference-only; sleep sessions, stage overlap, one source per night, naps, in-bed never inferred, consistency; row mapping |
+| `src/lib/health/health.cloud.test.ts` (cloud) | `pnpm test:cloud` | The iOS app's server contract: registration, atomic ingest with anchor, no duplicates on re-send, idempotent request ids, updates, soft deletes that never touch EVOLV records, restore of reappearing samples, failing batch stores nothing and keeps the anchor, size limits, Realtime signal, run history ordering, disconnect refusal, delete with reset generation, cross-account isolation, ignored client `user_id`, anonymous access denied |
+| `e2e/apple-health.spec.ts` (e2e) | `pnpm test:e2e` | Data uploaded exactly as the app uploads it appears on Integrations, Activity (with total energy), Sleep, Body and Training; a new upload appears without reload; a manual EVOLV value overrides Apple Health; website Sync Now reports the real last upload; delete with explicit confirmation keeps EVOLV data; without the app, the website explains setup and never claims to read Apple Health |
+| EVOLVSyncKit checks (36) | `cd ios/EVOLVSyncKit && swift run evolv-sync-checks` (or `swift test` with Xcode) | Sync engine reliability with fake HealthKit and server, auth and REST client; see ios/README.md |
+
+HealthKit itself (permissions, real data, background delivery) can only be verified on a physical iPhone; the test plan is in ios/README.md §7.
+
+## Results at the last run (2026-11-30, Apple Health integration)
+
+- `pnpm test`: **180 passed, 8 skipped**
+- `pnpm test:cloud`: **186 passed, 1 skipped**
+- `pnpm test:e2e`: **52 passed, 4 skipped by design** (desktop Chrome, Pixel 7, desktop Safari, iPhone 14 WebKit)
+- `swift run evolv-sync-checks`: **36 passed**; the iOS app's SwiftUI sources type-check against the macOS SDK (iOS-only files and the SwiftUI `@State` macro need Xcode)
+- Typecheck, lint and production build: clean
+- **Not run:** the iOS app target in Xcode, the Simulator, or a physical iPhone (none available in the build environment)
+
+## Results at the run before (2026-11-29, v2.0.0)
 
 - `pnpm test`: **125 passed, 8 skipped** (the real-report suite, pending its private fixture)
 - `pnpm test:cloud`: **162 passed, 1 skipped**

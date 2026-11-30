@@ -40,6 +40,9 @@ import { WeightDialog } from "@/components/body/weight-dialog";
 import { cn } from "@/lib/utils/cn";
 import { Delta } from "@/components/ui/delta";
 import { BackupBanner } from "@/components/backup-banner";
+import { AppleHealthWidget } from "@/components/health/apple-health-widget";
+import { useHealthMetrics, useHealthWorkouts, useTimeZone } from "@/hooks/use-health";
+import { ACTIVITY_HEALTH_METRICS, healthWorkoutAsSession, reconcileActivity, reconcileWorkouts } from "@/lib/health/reconcile";
 
 const WIDGET_LABEL: Record<DashboardWidgetId, string> = {
   intakeLine: "Intake through the day",
@@ -48,7 +51,14 @@ const WIDGET_LABEL: Record<DashboardWidgetId, string> = {
   weight: "Weight",
   meals: "Meals",
   insights: "Observations",
+  health: "Apple Health",
 };
+
+/** Widgets added after an account was created appear (visible) at the end of its saved layout. */
+function withAllWidgets(saved: { id: DashboardWidgetId; visible: boolean }[]) {
+  const known = new Set(saved.map((w) => w.id));
+  return [...saved, ...(Object.keys(WIDGET_LABEL) as DashboardWidgetId[]).filter((id) => !known.has(id)).map((id) => ({ id, visible: true }))];
+}
 
 export function OverviewView() {
   const date = useUI((s) => s.selectedDate);
@@ -63,7 +73,10 @@ export function OverviewView() {
   const histStart = shiftDate(date, -59);
   const histFood = useFoodRange(histStart, date);
   const histOverrides = useOverridesRange(histStart, date);
-  const histActivity = useActivityRange(shiftDate(date, -13), date);
+  const histActivityStored = useActivityRange(shiftDate(date, -13), date);
+  const histHealth = useHealthMetrics(shiftDate(date, -13), date, ACTIVITY_HEALTH_METRICS);
+  const dayHealthWorkouts = useHealthWorkouts(date, date);
+  const tz = useTimeZone();
 
   const [editing, setEditing] = React.useState<FoodEntry | null>(null);
   const [foodOpen, setFoodOpen] = React.useState(false);
@@ -71,9 +84,12 @@ export function OverviewView() {
   const [weightOpen, setWeightOpen] = React.useState(false);
   const [customize, setCustomize] = React.useState(false);
 
-  if (!settings || !goals || !food || override === undefined || activity === undefined || !weights || !workouts || !histFood || !histOverrides || !histActivity) {
+  if (!settings || !goals || !food || override === undefined || activity === undefined || !weights || !workouts || !histFood || !histOverrides || !histActivityStored || !histHealth || !dayHealthWorkouts || !tz) {
     return <LoadingBlock label="Loading overview" />;
   }
+  // EVOLV entries and Apple Health, reconciled per field (lib/health/reconcile.ts).
+  const histActivity = reconcileActivity(histActivityStored, histHealth);
+  const dayActivity = histActivity.find((a) => a.date === date) ?? null;
 
   const g = goalsForDate(goals, date);
   const tol = settings.calorieTolerancePct;
@@ -87,7 +103,10 @@ export function OverviewView() {
   const weekChange = weeklyAverageChange(upTo, date);
   const trend = weightTrendPerWeek(upTo.filter((d) => d.date > shiftDate(date, -90)));
   const latestEntry = latest ? weights.filter((w) => w.date === latest.date).at(-1) : null;
-  const daySessions = workouts.sessions.filter((s) => s.date === date);
+  const daySessions = [
+    ...workouts.sessions.filter((s) => s.date === date),
+    ...reconcileWorkouts(workouts.sessions.filter((s) => s.date === date), dayHealthWorkouts, tz).healthOnly.map((w) => healthWorkoutAsSession(w, tz)),
+  ];
   const sessionMinutes = daySessions.some((s) => s.durationMin !== null) ? daySessions.reduce((a, s) => a + (s.durationMin ?? 0), 0) : null;
 
   const observations = dailyObservations(
@@ -107,7 +126,7 @@ export function OverviewView() {
     day,
   );
 
-  const widgets = settings.dashboardWidgets;
+  const widgets = withAllWidgets(settings.dashboardWidgets);
   const remaining = g && day.totals.calories !== null ? g.calories - day.totals.calories : null;
 
   const blocks: Record<DashboardWidgetId, React.ReactNode> = {
@@ -140,15 +159,15 @@ export function OverviewView() {
       <Card>
         <CardHeader
           title="Activity"
-          description={activity ? undefined : "No activity recorded for this day"}
+          description={dayActivity ? undefined : "No activity recorded for this day"}
           action={
             <Button size="sm" variant="ghost" onClick={() => setActOpen(true)}>
-              {activity ? "Edit" : "Add"}
+              {activity ? "Edit" : dayActivity ? "Override" : "Add"}
             </Button>
           }
         />
         <CardBody>
-          <ActivityPanel entry={activity} goals={g} workouts={{ count: daySessions.length, minutes: sessionMinutes }} />
+          <ActivityPanel entry={dayActivity} goals={g} workouts={{ count: daySessions.length, minutes: sessionMinutes === null ? null : Math.round(sessionMinutes) }} />
         </CardBody>
       </Card>
     ),
@@ -225,13 +244,14 @@ export function OverviewView() {
             <EmptyState
               icon={<ClipboardPaste />}
               title="No meals logged for this day"
-              body="Paste your daily Gemini report to fill in meals, totals and Apple Watch activity at once."
+              body="Paste your daily Gemini report to fill in meals, totals and Apple Watch activity at once. (Apple Health does not record meals, so food always comes from EVOLV.)"
               action={{ label: "Import a report", href: "/import/" }}
             />
           )}
         </CardBody>
       </Card>
     ),
+    health: <AppleHealthWidget date={date} sessions={workouts.sessions} />,
     insights: observations.length ? (
       <Card className="lg:col-span-2">
         <CardHeader title="Observations" description="Calculated from your stored records" action={<Link href="/progress/" className="text-[12.5px] font-medium text-accent-text hover:underline">All insights</Link>} />

@@ -354,7 +354,30 @@ export const INSERT_ORDER: TableName[] = [
   "dailyNotes",
 ];
 
-const BY_SQL = new Map(Object.values(TABLES).map((t) => [t.sql, t.name]));
-export function tableFromSql(sql: string): TableName | undefined {
+/**
+ * Apple Health tables (written by EVOLV Sync on the iPhone). They are kept
+ * out of TABLE_NAMES on purpose: Apple Health remains their source of truth,
+ * so they are not part of EVOLV backups, restores, migrations or "clear all
+ * data" (which would otherwise delete or resurrect another system's records).
+ * They are listed here only so cache invalidation and Realtime refresh them.
+ */
+export const HEALTH_TABLES = {
+  healthIntegrations: "health_integrations",
+  healthSyncState: "health_sync_state",
+  healthSamples: "health_samples",
+  healthDailyMetrics: "health_daily_metrics",
+  healthWorkouts: "health_workouts",
+  healthSyncRuns: "health_sync_runs",
+} as const;
+export type HealthTableName = keyof typeof HEALTH_TABLES;
+
+/** Anything a cached query can depend on. */
+export type CacheTable = TableName | HealthTableName;
+
+const BY_SQL = new Map<string, CacheTable>([
+  ...Object.values(TABLES).map((t) => [t.sql, t.name] as [string, CacheTable]),
+  ...Object.entries(HEALTH_TABLES).map(([name, sql]) => [sql, name as HealthTableName] as [string, CacheTable]),
+]);
+export function tableFromSql(sql: string): CacheTable | undefined {
   return BY_SQL.get(sql);
 }

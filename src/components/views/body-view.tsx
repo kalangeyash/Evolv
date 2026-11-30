@@ -24,6 +24,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChartOrTable } from "@/components/ui/chart-or-table";
 import { ChartFrame, ChartTooltip, Legend } from "@/components/ui/chart";
 import { WeightDialog } from "@/components/body/weight-dialog";
+import { useHealthIntegrations, useHealthSamples, useTimeZone } from "@/hooks/use-health";
+import { latestSample, reconcileMeasurements, reconcileWeights, type ShownMeasurement, type ShownWeight } from "@/lib/health/reconcile";
+import type { HealthSample } from "@/lib/health/types";
+import { LastSyncLine } from "@/components/health/health-sync";
 import { Delta } from "@/components/ui/delta";
 
 const RANGES = [
@@ -36,18 +40,25 @@ const RANGES = [
 ] as const;
 
 const weighIns = (n: number) => `${n} weigh-in${n === 1 ? "" : "s"}`;
+const BODY_SAMPLES = ["body_mass", "body_fat_pct", "waist_circumference", "lean_body_mass", "bmi", "height"] as const;
 const unitOf = (k: MeasurementKey) => (k === "bodyFatPct" ? "%" : "cm");
 
 export function BodyView() {
   const date = useUI((s) => s.selectedDate);
-  const weights = useWeights();
-  const measurements = useMeasurements();
+  const storedWeights = useWeights();
+  const storedMeasurements = useMeasurements();
   const profile = useProfile();
   const goals = useGoals();
+  const healthSamples = useHealthSamples(BODY_SAMPLES);
+  const integrations = useHealthIntegrations();
+  const tz = useTimeZone();
   const [weightOpen, setWeightOpen] = React.useState(false);
   const [editingWeight, setEditingWeight] = React.useState<WeightEntry | null>(null);
 
-  if (!weights || !measurements || !profile || !goals) return <LoadingBlock />;
+  if (!storedWeights || !storedMeasurements || !profile || !goals || !healthSamples || !integrations || !tz) return <LoadingBlock />;
+  // EVOLV entries first; Apple Health fills days (or fields) without one (lib/health/reconcile.ts).
+  const weights = reconcileWeights(storedWeights, healthSamples, tz);
+  const measurements = reconcileMeasurements(storedMeasurements, healthSamples);
   const g = goalsForDate(goals, todayISO());
   const daily = dailyWeights(weights);
   const latest = daily.at(-1) ?? null;
@@ -72,10 +83,12 @@ export function BodyView() {
           <TabsTrigger value="bmi">BMI</TabsTrigger>
         </TabsList>
         <TabsContent value="weight">
+          {integrations.length ? <div className="mb-3 flex justify-end"><LastSyncLine integrations={integrations} /></div> : null}
           <WeightTab weights={weights} targetKg={g?.targetWeightKg ?? null} onEdit={(w) => { setEditingWeight(w); setWeightOpen(true); }} />
         </TabsContent>
         <TabsContent value="measurements">
           <MeasurementsTab rows={measurements} />
+          <HealthComposition samples={healthSamples} />
         </TabsContent>
         <TabsContent value="bmi">
           <Card>
@@ -110,7 +123,7 @@ export function BodyView() {
   );
 }
 
-function WeightTab({ weights, targetKg, onEdit }: { weights: WeightEntry[]; targetKg: number | null; onEdit: (w: WeightEntry) => void }) {
+function WeightTab({ weights, targetKg, onEdit }: { weights: ShownWeight[]; targetKg: number | null; onEdit: (w: WeightEntry) => void }) {
   const [range, setRange] = React.useState<(typeof RANGES)[number]["value"]>("90");
   const daily = dailyWeights(weights);
   if (!daily.length) return <EmptyState icon={<Scale />} title="No weigh-ins yet" body="Log your weight a few times a week for a reliable trend." />;
@@ -197,9 +210,15 @@ function WeightTab({ weights, targetKg, onEdit }: { weights: WeightEntry[]; targ
                 <span className="w-36">{formatDay(w.date, "EEE, d MMM yyyy")}</span>
                 <span className="tabular flex-1 font-semibold">{w.weightKg} kg</span>
                 <SourceBadge source={w.source} />
-                <Button size="icon" variant="ghost" aria-label={`Edit weigh-in ${w.date}`} onClick={() => onEdit(w)}>
-                  <Pencil />
-                </Button>
+                {w.readOnly ? (
+                  <span className="w-9 text-center text-[11px] text-faint" title={`${w.sourceName ?? "Apple Health"}. Edit or delete it in the Health app; EVOLV mirrors Apple Health.`}>
+                    {w.time ?? ""}
+                  </span>
+                ) : (
+                  <Button size="icon" variant="ghost" aria-label={`Edit weigh-in ${w.date}`} onClick={() => onEdit(w)}>
+                    <Pencil />
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -230,7 +249,7 @@ function PeriodBars({ data }: { data: { label: string; value: number; samples: n
   );
 }
 
-function MeasurementsTab({ rows }: { rows: BodyMeasurement[] }) {
+function MeasurementsTab({ rows }: { rows: ShownMeasurement[] }) {
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<BodyMeasurement | null>(null);
   const [key, setKey] = React.useState<MeasurementKey>("waistCm");
@@ -309,9 +328,13 @@ function MeasurementsTab({ rows }: { rows: BodyMeasurement[] }) {
                           </td>
                         ))}
                         <td className="text-right">
-                          <Button size="icon" variant="ghost" aria-label={`Edit measurements ${r.date}`} onClick={() => { setEditing(r); setOpen(true); }}>
-                            <Pencil />
-                          </Button>
+                          {r.readOnly ? (
+                            <SourceBadge source="apple_health" />
+                          ) : (
+                            <Button size="icon" variant="ghost" aria-label={`Edit measurements ${r.date}`} onClick={() => { setEditing(r); setOpen(true); }}>
+                              <Pencil />
+                            </Button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -406,5 +429,28 @@ function MeasurementDialog({ open, onOpenChange, entry }: { open: boolean; onOpe
         }}
       />
     </>
+  );
+}
+
+/** Body composition readings from Apple Health, shown only when actually measured (never estimated from weight). */
+function HealthComposition({ samples }: { samples: HealthSample[] }) {
+  const items = [
+    { type: "body_fat_pct", label: "Body fat", unit: "%" },
+    { type: "lean_body_mass", label: "Lean body mass", unit: "kg" },
+    { type: "bmi", label: "BMI (as recorded)", unit: "" },
+    { type: "waist_circumference", label: "Waist", unit: "cm" },
+  ]
+    .map((i) => ({ ...i, s: latestSample(samples, i.type) }))
+    .filter((i) => i.s);
+  if (!items.length) return null;
+  return (
+    <Card className="mt-4">
+      <CardHeader title="Latest from Apple Health" description="Measured by a smart scale or entered in another app. EVOLV never estimates body composition from weight alone." action={<SourceBadge source="apple_health" />} />
+      <CardBody className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        {items.map((i) => (
+          <Stat key={i.type} label={i.label} value={fmt(i.s!.value, { decimals: 1 })} unit={i.unit || undefined} sub={`${formatDay(i.s!.date, "d MMM yyyy")}${i.s!.sourceName ? ` · ${i.s!.sourceName}` : ""}`} />
+        ))}
+      </CardBody>
+    </Card>
   );
 }

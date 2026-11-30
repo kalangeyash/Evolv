@@ -1,0 +1,24 @@
+// EVOLV Sync build settings.
+//
+// Everything here ships inside the app, like the website's NEXT_PUBLIC_*
+// variables, so only PUBLIC values belong here: the Supabase project URL and
+// its publishable (or legacy anon) key. NEVER the secret / service_role key;
+// the app refuses to start with one.
+//
+// Put your own values in Local.xcconfig (git-ignored, see
+// Local.xcconfig.example). It is included last and overrides these defaults.
+
+// Bundle identifier: must be unique to your Apple Developer account and have
+// the HealthKit capability enabled (Certificates, Identifiers & Profiles).
+EVOLV_BUNDLE_ID = io.github.kalangeyash.evolv.sync
+
+// Your Apple Developer Team ID (Xcode → Settings → Accounts), or leave empty
+// and choose the team in the target's Signing & Capabilities tab.
+DEVELOPMENT_TEAM =
+
+// "//" starts a comment in .xcconfig files; "/$()/" is how to write "//".
+EVOLV_SUPABASE_URL =
+EVOLV_SUPABASE_PUBLISHABLE_KEY =
+EVOLV_WEBSITE_URL = https:/$()/kalangeyash.github.io/Evolv/
+
+#include? "Local.xcconfig"

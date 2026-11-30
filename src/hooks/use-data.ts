@@ -17,7 +17,7 @@ import type {
   WorkoutSet,
 } from "@/lib/db/types";
 import { callRpc, selectAll, selectFirst } from "@/lib/cloud/read";
-import type { TableName } from "@/lib/cloud/tables";
+import type { CacheTable, TableName } from "@/lib/cloud/tables";
 import { IMPORT_SUMMARY_FIELDS } from "@/lib/import/persist";
 import { isISODate } from "@/lib/utils/dates";
 
@@ -31,7 +31,7 @@ import { isISODate } from "@/lib/utils/dates";
  * distinguished from an empty result.
  */
 
-function useCloud<T>(key: unknown[], tables: TableName[], fn: () => Promise<T>, enabled = true): T | undefined {
+export function useCloud<T>(key: unknown[], tables: CacheTable[], fn: () => Promise<T>, enabled = true): T | undefined {
   return useQuery({ queryKey: key, queryFn: fn, meta: { tables }, enabled }).data;
 }
 

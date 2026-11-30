@@ -1,5 +1,6 @@
 "use client";
 import type { ActivityEntry, GoalVersion } from "@/lib/db/types";
+import type { ReconciledActivity } from "@/lib/health/reconcile";
 import { effectiveActivityGoals, ringRatio } from "@/lib/analytics/activity";
 import { ActivityRings } from "@/components/ui/rings";
 import { SourceBadge } from "@/components/ui/feedback";
@@ -59,12 +60,33 @@ export function ActivityPanel({ entry, goals, workouts }: { entry: ActivityEntry
           ) : null}
         </dl>
         {entry ? (
-          <p className="mt-3 flex items-center gap-2 text-[12px] text-faint">
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-faint">
             <SourceBadge source={entry.source} corrected={entry.corrected} />
-            {entry.source === "import" ? "From your Apple Watch summary in the daily report" : "Entered in EVOLV"}
+            {provenance(entry)}
           </p>
         ) : null}
       </div>
     </div>
   );
+}
+
+const FIELD_LABEL: Record<string, string> = {
+  moveCalories: "move",
+  moveGoal: "move goal",
+  exerciseMinutes: "exercise",
+  exerciseGoal: "exercise goal",
+  standHours: "stand",
+  standGoal: "stand goal",
+  steps: "steps",
+  distanceKm: "distance",
+};
+
+/** Where the numbers shown came from, including a mix of EVOLV and Apple Health. */
+function provenance(entry: ActivityEntry | ReconciledActivity): string {
+  const r = entry as Partial<ReconciledActivity>;
+  const via = r.healthSources?.length ? ` (${r.healthSources.join(", ")})` : "";
+  if (entry.source === "apple_health") return `From Apple Health${via}, synced by EVOLV Sync`;
+  const base = entry.source === "import" ? "From your Apple Watch summary in the daily report" : "Entered in EVOLV";
+  if (r.healthFields?.length) return `${base}; ${r.healthFields.map((f) => FIELD_LABEL[f]).join(", ")} from Apple Health${via}`;
+  return base;
 }

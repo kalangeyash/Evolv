@@ -82,13 +82,14 @@ const SOURCE_LABEL: Record<RecordSource, string> = {
   manual: "Manual",
   profile: "Profile",
   backup: "Restored",
+  apple_health: "Apple Health",
 };
 
 /** Provenance chip shown wherever a record's origin matters. */
 export function SourceBadge({ source, corrected }: { source: RecordSource; corrected?: boolean }) {
   if (corrected) return <Badge tone="warn" title="Imported, then corrected by you">Corrected</Badge>;
   return (
-    <Badge tone={source === "manual" ? "outline" : "neutral"} title={`Source: ${SOURCE_LABEL[source]}`}>
+    <Badge tone={source === "manual" ? "outline" : source === "apple_health" ? "accent" : "neutral"} title={source === "apple_health" ? "Source: Apple Health, synced by EVOLV Sync. Read-only in EVOLV." : `Source: ${SOURCE_LABEL[source]}`}>
       {SOURCE_LABEL[source]}
     </Badge>
   );

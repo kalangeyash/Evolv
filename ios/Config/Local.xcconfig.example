@@ -1,0 +1,11 @@
+// Copy to Local.xcconfig (git-ignored) and fill in. Same values as the
+// website's NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+// (Supabase dashboard → Project Settings → API Keys). Public key only.
+EVOLV_SUPABASE_URL = https:/$()/YOUR-PROJECT-REF.supabase.co
+EVOLV_SUPABASE_PUBLISHABLE_KEY = sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx
+DEVELOPMENT_TEAM = ABCDE12345
+// Optional: your own bundle identifier.
+// EVOLV_BUNDLE_ID = com.example.evolv.sync
+
+// Local Supabase (pnpm db:start) from a simulator on this Mac:
+// EVOLV_SUPABASE_URL = http:/$()/127.0.0.1:54321

@@ -79,6 +79,21 @@ Verified by `src/lib/cloud/security.cloud.test.ts`: 122 tests, every table, with
 
 A statement-level trigger on every data table bumps the caller's `sync_state` row (`revision`, `changed_tables`, `origin`). Only `sync_state` is in the `supabase_realtime` publication, so Realtime carries "tables X and Y changed", never health data. Clients refetch those tables through RLS-protected reads.
 
+## Apple Health tables (migration `20261201000000_apple_health.sql`)
+
+Written by EVOLV Sync (the iOS companion) through `security invoker` RPCs; same RLS, owner trigger, timestamps and `sync_state` trigger as every other table. Not part of `TABLE_NAMES`, so they are excluded from JSON backups, restore and "clear all data" (Apple Health is their source of truth). Full description: [APPLE_HEALTH.md](APPLE_HEALTH.md).
+
+| Table | Natural key | Notes |
+|---|---|---|
+| `health_integrations` | `(provider, installation_id)` | One per iPhone installation: device, versions, connection status, history start, enabled types, last sync / attempt / status / error, `reset_generation` |
+| `health_sync_state` | `(integration_id, data_type)` | Archived HealthKit anchor (committed with its data), per-type status and error |
+| `health_samples` | `external_id` (HealthKit UUID) | Low-volume measurements and sleep stages; UTC instants, local `date`, value + unit, category, source app / bundle id, device, allow-listed metadata, soft `deleted_at` |
+| `health_daily_metrics` | `(date, metric)` | HealthKit's source-deduplicated daily statistics (steps, energy, distance, heart rate, nutrition, ring goals…) with contributing source names |
+| `health_workouts` | `external_id` | Workouts with active / resting / total energy, distance, avg / max HR, EVOLV workout type, source, soft `deleted_at` |
+| `health_sync_runs` | `id` | Sync history (counts, status, duration, per-type details; no health values); newest 500 kept |
+
+Functions: `evolv_health_register`, `evolv_health_ingest` (atomic batch + anchor; idempotent request id; refuses disconnected `EV403`, unknown `EV404` and stale-generation `EV410` uploads), `evolv_health_record_run`, `evolv_health_disconnect`, `evolv_health_delete_data`, `evolv_health_summary`. Verified by `src/lib/health/health.cloud.test.ts` (17 tests, two accounts and an anonymous client).
+
 ## Changing the schema
 
 Add a new file in `supabase/migrations/` (timestamped name). Never edit an applied migration. Test locally with `pnpm db:reset && pnpm test:cloud`, then apply to production (DEPLOYMENT.md). If a migration changes the backup shape, bump `CLOUD_SCHEMA_VERSION` in `src/lib/backup/backup.ts`.
