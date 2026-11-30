@@ -45,6 +45,7 @@ src/
     parser/            Report import: text → parse → normalize → validate (pure, no I/O)
     import/            Transactional persistence of a reviewed report
     analytics/         Pure functions: nutrition, body, activity, workouts, energy, insights
+    health/            Apple Health: catalog shared with the iOS app, reads, reconciliation, sleep, deep link
     backup/            JSON backup/restore, CSV export, clear-all
     utils/             Dates, formatting, ids, hashing
   test/fixtures/       Sample reports used by unit tests and e2e
@@ -112,6 +113,10 @@ Route protection is only for experience. Security comes from RLS in the database
 - **persist.ts** reads the day's current state, handles duplicates (content hash and fingerprint) and new/merge/replace modes, and writes the result as one atomic batch.
 
 No LLM or network call is involved anywhere.
+
+## Apple Health (EVOLV Sync)
+
+A native iOS companion (`ios/`, Swift + SwiftUI + HealthKit) reads Apple Health and uploads it to the same Supabase project, signed in as the same user. The website cannot read HealthKit. Apple Health data lives in separate `health_*` tables and is reconciled with EVOLV's records on read (`src/lib/health/reconcile.ts`, `sleep.ts`): EVOLV entries win, Apple Health fills gaps and replaces report transcriptions, workouts are matched, dietary data is reference-only. Uploads and the HealthKit anchor they advance commit in one transaction, so an anchor never runs ahead of stored data. The Realtime `sync_state` signal refreshes open pages when the iPhone uploads. Pages: Integrations / Sync Center (`/integrations/`), Sleep & Recovery (`/sleep/`), plus Apple Health on Overview, Activity, Body, Training and Nutrition. Details: [APPLE_HEALTH.md](APPLE_HEALTH.md).
 
 ## Key decisions
 

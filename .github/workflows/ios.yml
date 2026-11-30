@@ -1,0 +1,28 @@
+name: EVOLV Sync (iOS core)
+
+# Builds EVOLVSyncKit (auth, API client, HealthKit reader, sync engine) and runs
+# its checks on macOS. HealthKit compiles against the macOS SDK, so the core
+# is verified without a device; the app target and real HealthKit behaviour
+# still need Xcode and a physical iPhone (ios/README.md).
+on:
+  push:
+    branches: [main, development]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: ios/EVOLVSyncKit
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - name: Sync engine checks
+        run: swift run evolv-sync-checks

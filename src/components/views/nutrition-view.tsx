@@ -19,6 +19,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EmptyState, EstimateBadge, LoadingBlock } from "@/components/ui/feedback";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HealthNutritionReference } from "@/components/health/health-nutrition";
 import { Stat } from "@/components/ui/stat";
 import { ChartOrTable } from "@/components/ui/chart-or-table";
 import { ChartFrame, ChartTooltip, Legend } from "@/components/ui/chart";
@@ -72,7 +73,10 @@ export function NutritionView() {
         {!food || !overrides || !goals || !settings ? (
           <LoadingBlock />
         ) : (
-          <NutritionBody mode={mode} start={start} end={end} history={nutritionSeries(histStart, end, food, overrides)} food={food.filter((f) => f.date >= start && f.date <= end)} goals={goals} tol={settings.calorieTolerancePct} />
+          <>
+            <NutritionBody mode={mode} start={start} end={end} history={nutritionSeries(histStart, end, food, overrides)} food={food.filter((f) => f.date >= start && f.date <= end)} goals={goals} tol={settings.calorieTolerancePct} />
+            <HealthNutritionReference start={start} end={end} />
+          </>
         )}
         <TabsContent value="day" />
         <TabsContent value="week" />

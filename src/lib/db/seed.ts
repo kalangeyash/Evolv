@@ -87,6 +87,7 @@ export function initialSettings(now: string): AppSettings {
       { id: "weight", visible: true },
       { id: "meals", visible: true },
       { id: "insights", visible: true },
+      { id: "health", visible: true },
     ],
     dashboardRangeDays: 7,
     lastBackupAt: null,

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createUser, signIn, signInFresh } from "./auth";
 
 const REPORT = readFileSync("src/test/fixtures/report-2026-11-25.md", "utf8");
-const ROUTES = ["", "journal/", "import/", "nutrition/", "activity/", "workouts/", "body/", "progress/", "calendar/", "reports/", "goals/", "profile/", "settings/", "data/", "account/"];
+const ROUTES = ["", "journal/", "import/", "nutrition/", "activity/", "workouts/", "body/", "progress/", "calendar/", "reports/", "goals/", "profile/", "settings/", "data/", "account/", "sleep/", "integrations/"];
 
 // Every test starts with its own new account, signed in, with defaults.
 test.beforeEach(async ({ page }, info) => {
@@ -144,7 +144,8 @@ test("charts offer an accessible table view", async ({ page }) => {
   // Pick the report's day, then go to Overview in-app (the selected day carries over).
   await page.goto("journal/?date=2026-11-25");
   await expect(page.getByText("Masala Oats with Boiled Eggs").first()).toBeVisible();
-  await page.locator('a[href="/Evolv/"]:visible').first().click();
+  // Sidebar link on desktop, bottom tab on mobile: both are named "Overview".
+  await page.getByRole("link", { name: "Overview", exact: true }).filter({ visible: true }).first().click();
   const toggle = page.getByRole("radiogroup", { name: /Cumulative calories.*view as/ });
   await toggle.getByRole("radio", { name: "Table" }).click();
   const table = page.getByRole("table", { name: /Cumulative calories/ });

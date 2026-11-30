@@ -49,7 +49,7 @@ export function ActivityDialog({ open, onOpenChange, date, entry }: { open: bool
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={entry ? "Edit activity" : "Add activity"} description={`${formatDay(date)}. Blank fields stay missing.`}>
+      <DialogContent title={entry ? "Edit activity" : "Add activity"} description={`${formatDay(date)}. What you enter here takes precedence over Apple Health and imported reports for this day. Blank fields stay missing, or show Apple Health's value where it has one.`}>
         <form
           className="grid grid-cols-2 gap-3"
           onSubmit={(e) => {

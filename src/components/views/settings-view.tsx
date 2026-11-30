@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
-import { Monitor, Moon, Sun } from "lucide-react";
+import Link from "next/link";
+import { HeartPulse, Monitor, Moon, Sun } from "lucide-react";
 import { useSettings, useUsage } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
 import { updateSettings, ValidationError } from "@/lib/db/repos";
@@ -110,6 +111,15 @@ export function SettingsView() {
             </form>
             <p className="mt-3 text-[12.5px] text-muted">When a backup is due, a banner appears on the Overview and Data pages until you back up or snooze it. Reminders only appear when something changed since your last backup.</p>
             <NotificationOptIn enabled={!!settings.backupNotifications} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Integrations" description="Connect Apple Health through the EVOLV Sync iPhone app" />
+          <CardBody className="space-y-3 text-[13.5px]">
+            <p className="text-muted">Steps, workouts, sleep, weight and heart data from Apple Health appear across EVOLV once EVOLV Sync is set up. Browsers cannot read Apple Health themselves.</p>
+            <Link href="/integrations/" className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-surface-3 px-4 text-sm font-medium hover:bg-line">
+              <HeartPulse className="size-4" aria-hidden /> Apple Health and Sync Center
+            </Link>
           </CardBody>
         </Card>
         <Card>

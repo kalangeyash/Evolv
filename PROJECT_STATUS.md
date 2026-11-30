@@ -4,6 +4,28 @@ _Last updated: 2026-11-29 (v2.0.0, cloud migration)_
 
 "Complete" means implemented **and** verified by the test or check named next to it.
 
+## Apple Health integration (EVOLV Sync) — 2026-11-30
+
+"Done" means implemented and verified by the named test; "needs device" means implemented but not yet run on an iPhone. See APPLE_HEALTH.md and ios/README.md.
+
+| Phase | Status | Verified by |
+|---|---|---|
+| 1. Audit + plan | Done | APPLE_HEALTH.md §1 |
+| 2. Supabase foundation (6 tables, RLS, 6 RPCs, provenance) | Done locally; **apply to production** | `health.cloud.test.ts` (17), full cloud suite (186) |
+| 3. iOS foundation (app, auth, Keychain, HealthKit config, onboarding) | Code complete; **needs Xcode build + device** | Core compiles on macOS incl. HealthKit; views type-check; auth checks |
+| 4. Historical import (ranges, paging, normalization, dedup, progress) | Code complete; **needs device** | Engine checks with fake HealthKit; server contract tests |
+| 5. Automatic sync (observers, background delivery, anchors, deletions, retry) | Code complete; **needs device** for real background delivery | Engine checks (anchors, deletions, recovery, backoff, overlap) |
+| 6. Manual sync + history | Code complete; **needs device** | Engine checks; run history cloud tests |
+| 7. Website (Integrations / Sync Center, Sleep, Overview, Activity, Body, Training, Nutrition) | Done | Unit, e2e on 4 browser profiles, screenshots reviewed |
+| 8. Reliability + security | Done (server and engine) | Cross-account and anonymous tests, idempotency, failure-recovery checks |
+| 9. Physical iPhone testing | **Not done** | Test plan: ios/README.md §7 |
+| 10. Documentation | Done | APPLE_HEALTH.md, ios/README.md, this file, TESTING, DEPLOYMENT, DATABASE_SCHEMA, CHANGELOG |
+
+### Owner actions for Apple Health
+- Add the `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` and `SUPABASE_DB_PASSWORD` repository secrets; merging into `main` then applies `20261201000000_apple_health.sql` before the website deploys.
+- Install Xcode, fill `ios/Config/Local.xcconfig`, build to your iPhone, and work through the device test plan.
+- For TestFlight / App Store: Apple Developer Program membership, App Store Connect record, privacy policy URL.
+
 ## v2.0.0 — Supabase cloud migration
 
 | Phase | Status | Verified by |

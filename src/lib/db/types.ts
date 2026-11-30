@@ -19,7 +19,12 @@ export type RecordSource =
   | "import" // parsed from a pasted daily report
   | "manual" // entered by hand in EVOLV
   | "profile" // created from profile setup
-  | "backup"; // restored from a backup file (original source is preserved where possible)
+  | "backup" // restored from a backup file (original source is preserved where possible)
+  /**
+   * Display only: a value read from Apple Health (health_* tables, written by
+   * EVOLV Sync). Never stored in EVOLV's own tables; the database rejects it there.
+   */
+  | "apple_health";
 
 export interface Timestamps {
   createdAt: ISOTimestamp;
@@ -389,7 +394,8 @@ export type DashboardWidgetId =
   | "activity"
   | "weight"
   | "meals"
-  | "insights";
+  | "insights"
+  | "health";
 
 export interface DashboardWidget {
   id: DashboardWidgetId;

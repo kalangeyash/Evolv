@@ -16,7 +16,7 @@ Supabase Auth ── Row Level Security ── PostgreSQL
 1. Create a project at supabase.com on the **Free Plan**, in a nearby region. Keep the database password somewhere safe; the app never needs it.
 2. Apply the schema from this repository. Either:
    - **CLI:** `pnpm exec supabase db push --db-url "postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres"` (URL-encode the password: `@` → `%40`); or
-   - **GitHub Actions:** add the secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` and `SUPABASE_DB_PASSWORD`, then run **Actions → Apply database migrations to Supabase (manual)**, first as a dry run.
+   - **GitHub Actions (normal path):** add the repository secrets `SUPABASE_ACCESS_TOKEN` (supabase.com → Account → Access Tokens), `SUPABASE_PROJECT_REF` (the `xxxx` in `https://xxxx.supabase.co`) and `SUPABASE_DB_PASSWORD`. Merging `development` into `main` then applies new migrations automatically before the site deploys (see section 3). **Actions → Apply database migrations to Supabase (manual)** remains for an on-demand dry run.
 3. **Authentication → URL Configuration:**
    - Site URL: `https://kalangeyash.github.io/Evolv/`
    - Redirect URLs: `https://kalangeyash.github.io/Evolv/**` and, for local development, `http://localhost:3000/**`
@@ -25,6 +25,10 @@ Supabase Auth ── Row Level Security ── PostgreSQL
 6. **Project Settings → API Keys:** copy the **Project URL** and the **publishable key** (`sb_publishable_…`).
 
 > **Never** put the secret key (`sb_secret_…`) or the legacy `service_role` key in the app or in a `NEXT_PUBLIC_` variable. They bypass Row Level Security. The build (`scripts/check-env.mjs`) and the client (`assertPublicKey`) both refuse them.
+
+### Apple Health (EVOLV Sync)
+
+Migration `20261201000000_apple_health.sql` must be applied **before** a website build that includes the Integrations page goes live; the deploy workflow does this on merge to `main`. Without it, the page shows a load error and nothing else is affected. The iOS companion is built and installed separately with Xcode: see [ios/README.md](ios/README.md) (requirements, signing, HealthKit entitlements, TestFlight). It uses the same Supabase URL and publishable key as the website; no extra server, Edge Function or paid plan is needed for synchronization. Distributing the app (TestFlight, App Store) needs a paid Apple Developer Program membership.
 
 ## 2. GitHub repository (one time)
 
@@ -45,9 +49,13 @@ Local environment variables are **not** available in GitHub Actions; the workflo
 1. **checks:** typecheck, lint, unit tests.
 2. **cloud-tests:** starts a throwaway Supabase stack in Docker on the runner and runs the RLS, CRUD, transaction, migration, backup and sync tests against it. It never touches the production project.
 3. **build:** `pnpm build` with `BASE_PATH=/<repo>` and the secrets above.
-4. **deploy:** publishes `out/` to Pages (pushes to `main` only).
+4. **migrations-preview** (pull requests only): `supabase db push --dry-run` against production, listing the migrations the merge will apply. Changes nothing; skipped when the Supabase secrets are unavailable.
+5. **migrate** (pushes to `main` only): applies pending `supabase/migrations/*.sql` to production with `supabase db push`. Already-applied migrations are skipped, so it is a no-op when nothing changed. It runs only after checks, cloud tests and the build pass, never cancels mid-run, and uses the `production-database` environment (add required reviewers there if you want to approve each run). If the secrets are missing or a migration fails, the deploy stops, so the site never goes live ahead of its schema.
+6. **deploy:** publishes `out/` to Pages (pushes to `main` only, after **migrate** succeeds).
 
-Development happens on `development`; merging a PR into `main` deploys.
+Development happens on `development`; merging a PR into `main` migrates the database, then deploys.
+
+Migrations must stay backward compatible with the site that is live while they run (add tables and nullable columns; do not drop or rename in the same release), because the old site keeps serving until the deploy finishes.
 
 ### How the subpath works
 

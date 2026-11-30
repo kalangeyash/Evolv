@@ -1,0 +1,8 @@
+# Personal build settings (team id, keys for your own project)
+Config/Local.xcconfig
+# Xcode / SwiftPM
+xcuserdata/
+DerivedData/
+*.xcuserstate
+EVOLVSyncKit/.build/
+EVOLVSyncKit/.swiftpm/

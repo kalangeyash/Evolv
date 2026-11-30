@@ -23,14 +23,21 @@ import { Stat } from "@/components/ui/stat";
 import { ChartOrTable } from "@/components/ui/chart-or-table";
 import { ChartFrame, ChartTooltip, Legend } from "@/components/ui/chart";
 import { SessionDialog } from "@/components/workouts/session-dialog";
+import { useHealthWorkouts, useTimeZone } from "@/hooks/use-health";
+import { healthWorkoutAsSession, reconcileWorkouts, type WorkoutReconciliation } from "@/lib/health/reconcile";
 
 export function WorkoutsView() {
   const date = useUI((s) => s.selectedDate);
   const data = useWorkoutData();
   const library = useExerciseLibrary();
+  const healthWorkouts = useHealthWorkouts();
+  const tz = useTimeZone();
   const [editing, setEditing] = React.useState<WorkoutSession | null>(null);
   const [open, setOpen] = React.useState(false);
-  if (!data || !library) return <LoadingBlock />;
+  if (!data || !library || !healthWorkouts || !tz) return <LoadingBlock />;
+  // The same workout recorded by Apple Watch and logged in EVOLV is shown and counted once.
+  const rec = reconcileWorkouts(data.sessions, healthWorkouts, tz);
+  const withHealth: Data = { ...data, sessions: [...data.sessions, ...rec.healthOnly.map((w) => healthWorkoutAsSession(w, tz))] };
   const openSession = (s: WorkoutSession | null) => {
     setEditing(s);
     setOpen(true);
@@ -39,7 +46,7 @@ export function WorkoutsView() {
     <div>
       <PageHeader
         title="Workouts"
-        description="Strength and cardio sessions. Volume is sets × reps × load, counted only where both reps and load are recorded."
+        description="Strength and cardio sessions, including workouts from Apple Health. Volume is sets × reps × load, counted only where both reps and load are recorded; Apple Health does not record sets, so none are invented."
         actions={
           <Button variant="primary" onClick={() => openSession(null)}>
             <Plus /> Log workout
@@ -54,13 +61,13 @@ export function WorkoutsView() {
           <TabsTrigger value="library">Exercise library</TabsTrigger>
         </TabsList>
         <TabsContent value="log">
-          <SessionLog data={data} onOpen={openSession} />
+          <SessionLog data={withHealth} rec={rec} onOpen={openSession} />
         </TabsContent>
         <TabsContent value="records">
           <Records data={data} />
         </TabsContent>
         <TabsContent value="analytics">
-          <Analytics data={data} />
+          <Analytics data={withHealth} />
         </TabsContent>
         <TabsContent value="library">
           <Library library={library} />
@@ -73,9 +80,9 @@ export function WorkoutsView() {
 
 type Data = NonNullable<ReturnType<typeof useWorkoutData>>;
 
-function SessionLog({ data, onOpen }: { data: Data; onOpen: (s: WorkoutSession) => void }) {
-  const sessions = [...data.sessions].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  if (!sessions.length) return <EmptyState icon={<Dumbbell />} title="No workouts logged yet" body="Log a strength session with sets, or import a report that includes an Apple Watch workout." />;
+function SessionLog({ data, rec, onOpen }: { data: Data; rec: WorkoutReconciliation; onOpen: (s: WorkoutSession) => void }) {
+  const sessions = [...data.sessions].sort((a, b) => b.date.localeCompare(a.date) || (b.startTime ?? "").localeCompare(a.startTime ?? "") || b.createdAt.localeCompare(a.createdAt));
+  if (!sessions.length) return <EmptyState icon={<Dumbbell />} title="No workouts logged yet" body="Log a strength session with sets, import a report that includes an Apple Watch workout, or connect Apple Health in Integrations." />;
   return (
     <Card>
       <ul className="divide-y divide-line">
@@ -83,9 +90,15 @@ function SessionLog({ data, onOpen }: { data: Data; onOpen: (s: WorkoutSession) 
           const exs = data.exercises.filter((e) => e.sessionId === s.id).sort((a, b) => a.order - b.order);
           const sets = data.sets.filter((x) => x.sessionId === s.id);
           const v = volumeOf(sets);
+          const fromHealth = s.source === "apple_health";
+          const twin = rec.matched.get(s.id);
+          const Row = fromHealth ? "div" : "button";
           return (
             <li key={s.id}>
-              <button type="button" onClick={() => onOpen(s)} className="flex w-full flex-wrap items-start gap-3 px-4 py-3.5 text-left hover:bg-surface-2/60 sm:px-5">
+              <Row
+                {...(fromHealth ? { title: "Recorded in Apple Health. Edit or delete it there; EVOLV mirrors it." } : { type: "button" as const, onClick: () => onOpen(s) })}
+                className={`flex w-full flex-wrap items-start gap-3 px-4 py-3.5 text-left sm:px-5 ${fromHealth ? "" : "hover:bg-surface-2/60"}`}
+              >
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-medium">
                     {s.name}
@@ -100,6 +113,16 @@ function SessionLog({ data, onOpen }: { data: Data; onOpen: (s: WorkoutSession) 
                     {s.avgHeartRate !== null ? `, ${s.avgHeartRate} bpm avg` : ""}
                   </p>
                   {exs.length ? <p className="mt-1 text-[12.5px] text-faint">{exs.map((e) => `${e.name} (${sets.filter((x) => x.workoutExerciseId === e.id).length})`).join(", ")}</p> : null}
+                  {fromHealth && s.notes ? <p className="mt-1 text-[12.5px] text-faint">{s.notes}. No sets or reps: Apple Health does not record them.</p> : null}
+                  {twin ? (
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-faint">
+                      <SourceBadge source="apple_health" />
+                      Also recorded by {twin.sourceName ?? "Apple Health"}: {twin.durationSec !== null ? `${Math.round(twin.durationSec / 60)} min` : ""}
+                      {twin.activeEnergyKcal !== null ? `, ${fmt(twin.activeEnergyKcal)} kcal active` : ""}
+                      {twin.avgHeartRate !== null ? `, ${fmt(twin.avgHeartRate)} bpm avg` : ""}
+                      {twin.maxHeartRate !== null ? ` (max ${fmt(twin.maxHeartRate)})` : ""}. Counted once.
+                    </p>
+                  ) : null}
                 </div>
                 {sets.length ? (
                   <div className="tabular text-right text-[12.5px]">
@@ -110,7 +133,7 @@ function SessionLog({ data, onOpen }: { data: Data; onOpen: (s: WorkoutSession) 
                     {v.uncountedSets ? <p className="text-faint">{v.uncountedSets} without load</p> : null}
                   </div>
                 ) : null}
-              </button>
+              </Row>
             </li>
           );
         })}

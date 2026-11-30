@@ -3,7 +3,7 @@ import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getSupabase } from "@/lib/supabase/client";
 import { CLIENT_ID, onTablesChanged } from "@/lib/cloud/events";
-import { tableFromSql, type TableName } from "@/lib/cloud/tables";
+import { tableFromSql, type CacheTable } from "@/lib/cloud/tables";
 import { invalidateTables } from "@/lib/sync/query-client";
 import { useSyncStatus } from "@/lib/sync/status";
 
@@ -32,7 +32,7 @@ export function SyncManager({ userId }: { userId: string }) {
   const qc = useQueryClient();
   const { setOnline, setRealtime, markSynced } = useSyncStatus.getState();
   const lastRevision = React.useRef<number | null>(null);
-  const pending = React.useRef<Set<TableName> | "all" | null>(null);
+  const pending = React.useRef<Set<CacheTable> | "all" | null>(null);
   const flushTimer = React.useRef<number | null>(null);
 
   const flush = React.useCallback(() => {
@@ -44,11 +44,11 @@ export function SyncManager({ userId }: { userId: string }) {
   }, [qc, markSynced]);
 
   const queue = React.useCallback(
-    (tables: TableName[] | "all") => {
+    (tables: CacheTable[] | "all") => {
       if (tables === "all" || pending.current === "all") pending.current = "all";
       else {
         pending.current ??= new Set();
-        for (const t of tables) (pending.current as Set<TableName>).add(t);
+        for (const t of tables) (pending.current as Set<CacheTable>).add(t);
       }
       if (flushTimer.current === null) flushTimer.current = window.setTimeout(flush, 250);
     },
@@ -62,7 +62,7 @@ export function SyncManager({ userId }: { userId: string }) {
       lastRevision.current = row.revision;
       if (prev === null || row.revision === prev) return;
       if (row.origin === CLIENT_ID && row.revision === prev + 1) return; // our own save, already refreshed
-      const tables = (row.changed_tables ?? []).map(tableFromSql).filter(Boolean) as TableName[];
+      const tables = (row.changed_tables ?? []).map(tableFromSql).filter(Boolean) as CacheTable[];
       // A gap means we missed events: refresh everything that is on screen.
       queue(row.revision === prev + 1 && tables.length ? tables : "all");
     },

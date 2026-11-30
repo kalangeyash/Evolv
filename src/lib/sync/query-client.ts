@@ -1,7 +1,7 @@
 "use client";
 import { QueryCache, QueryClient, type Query } from "@tanstack/react-query";
 import { AuthRequiredError, describeCloudError, isNetworkError } from "@/lib/cloud/errors";
-import type { TableName } from "@/lib/cloud/tables";
+import type { CacheTable } from "@/lib/cloud/tables";
 import { useSyncStatus } from "./status";
 
 /**
@@ -34,10 +34,10 @@ export function createQueryClient() {
   return client;
 }
 
-const tablesOf = (q: Query) => ((q.meta?.tables as TableName[] | undefined) ?? []);
+const tablesOf = (q: Query) => ((q.meta?.tables as CacheTable[] | undefined) ?? []);
 
 /** Refetch active queries that read any of these tables; mark the rest stale. */
-export function invalidateTables(client: QueryClient, tables: TableName[] | "all") {
+export function invalidateTables(client: QueryClient, tables: CacheTable[] | "all") {
   if (tables === "all") return client.invalidateQueries();
   const set = new Set(tables);
   return client.invalidateQueries({ predicate: (q) => tablesOf(q).some((t) => set.has(t)) });
