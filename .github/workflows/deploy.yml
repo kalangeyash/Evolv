@@ -151,7 +151,10 @@ jobs:
       - name: Pending migrations
         run: pnpm exec supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --dry-run
       - name: Apply migrations
-        run: pnpm exec supabase db push --remote --password "$SUPABASE_DB_PASSWORD"
+        # --yes: the CLI asks before changing a hosted database and cannot ask
+        # in CI. Reaching this step is the approval (merge into main, plus
+        # the production-database environment's reviewers if configured).
+        run: pnpm exec supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
