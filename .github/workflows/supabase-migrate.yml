@@ -38,4 +38,5 @@ jobs:
       - run: pnpm exec supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
       - name: Push migrations
         # --remote: Supabase CLI 3 targets the local database unless told otherwise.
-        run: pnpm exec supabase db push --remote --password "$SUPABASE_DB_PASSWORD" ${{ inputs.dry_run && '--dry-run' || '' }}
+        # --yes: it also asks before changing a hosted database, which CI cannot answer.
+        run: pnpm exec supabase db push --remote --password "$SUPABASE_DB_PASSWORD" ${{ inputs.dry_run && '--dry-run' || '--yes' }}
