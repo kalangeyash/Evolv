@@ -16,7 +16,8 @@
     "test:all": "vitest run",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
-    "db:reset": "supabase db reset"
+    "db:reset": "supabase db reset",
+    "build:ios-core": "node scripts/build-ios-core.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",

@@ -1,26 +1,69 @@
-# EVOLV Sync (iOS companion)
+# EVOLV for iPhone
 
-A small native iPhone app that reads Apple Health (HealthKit, read only) and uploads it to your EVOLV account, so it appears on the EVOLV website. Architecture, data model, reconciliation and privacy: [../APPLE_HEALTH.md](../APPLE_HEALTH.md).
+The native EVOLV app. It does what the website does, with the same account and data, and also reads Apple Health (HealthKit, read only), which a website cannot. Everything you log in the app appears on the website and the other way round.
+
+The Xcode target and Swift package keep their original names (`EVOLVSync`, `EVOLVSyncKit`) so signing, the bundle id and existing installs are unaffected; the name on the Home Screen is **EVOLV**.
+
+## What the app does
+
+| Tab | Website equivalent | |
+|---|---|---|
+| **Today** | Overview | Calories ring and macro targets, intake through the day, quick logging (food, import, weigh-in, workout), meals, activity rings, weight trend, the day's workouts, observations, Apple Health prompt |
+| **Journal** | Food Journal | Meals by category with macros and provenance; add, edit (imported entries keep their original values and are marked corrected), delete, log again, frequent foods; the day's reports; "use the sum of entries" when a report's totals were chosen |
+| **Import** | Import Report | Paste Gemini's reply (`evolv.v1`/`v2` JSON) or a text report; preview with entry toggles and plan status (insert / update / kept correction / duplicate), add-to-day or replace, total checks, weigh-in choice, extras; import history with the original text, Gemini's analysis and delete |
+| **Training** | Training | Sessions by month with exercises and sets, editor with the exercise library, personal records with estimated 1RM progression, sessions per week, sets per muscle group; Apple Watch workouts matched to logged sessions |
+| **More** | everything else | Nutrition (day / week / month), Activity (reconciled with Apple Health, manual rings), Body (weigh-ins, measurements, 7-day average, trend, BMI), Sleep & Recovery, Insights and energy balance, History calendar, Goals (versioned targets), Profile, **Apple Health** (connect, history import, Sync Now, sync history, failed syncs, settings), Account (change password, sign out here or everywhere), Data & export (JSON backup, CSVs), Settings |
+
+Not in the app (use the website): restoring a backup, moving EVOLV 1.x browser data, printable reports, deleting all data.
+
+## How it works
+
+```
+SwiftUI views (ios/EVOLVSync)
+   │  DataStore.load / save ("screen.day", "food.add", "import.commit", …)
+   ▼
+CoreEngine (EVOLVSyncKit) ── JavaScriptCore ── evolv-core.js  ← src/lib (repos, parser, import, analytics, health)
+   │                                              │
+   │  host.request(PostgREST path)                │  same Tx / evolv_apply transactions as the website
+   ▼                                              │
+CoreHTTP ── AuthClient (Keychain session, refresh) ── Supabase (Row Level Security)
+SyncEngine (Apple Health → evolv_health_* RPCs) ─────┘
+```
+
+- **One domain layer.** The website's TypeScript (`src/lib`) is bundled with `src/native/core.ts` into `Resources/evolv-core.js` and runs in JavaScriptCore. Validation messages, the Gemini importer and its merge rules, totals, targets, insights and Apple Health reconciliation are the website's own code, so the two cannot drift.
+- **The app owns the network and the session.** `src/native/supabase-shim.ts` replaces supabase-js inside the bundle and sends each PostgREST request to Swift (`CoreHTTP`), which adds the publishable key and the user's access token (refreshed once on a 401) and only allows `rest/v1/` paths. Tokens never enter JavaScript.
+- **Nothing is cached on the device.** Like the website, the cloud database is the only copy; screens reload after every save, on pull to refresh and when the app returns to the foreground.
+
+After changing anything in `src/lib` or `src/native`, regenerate and commit the bundle (CI fails otherwise):
+
+```bash
+pnpm build:ios-core          # writes ios/EVOLVSyncKit/Sources/EVOLVSyncKit/Resources/evolv-core.js
+pnpm build:ios-core --check  # what CI runs
+```
 
 ```
 ios/
   EVOLVSync.xcodeproj         Xcode 16 project (synchronized folders, local package)
   project.yml                 XcodeGen fallback that regenerates the same project
+  scripts/typecheck-app.sh    Type-checks the app target without Xcode (macOS SDK)
   Config/
     EVOLVSync.xcconfig        Public build settings (bundle id, website URL)
     Local.xcconfig.example    Copy to Local.xcconfig (git-ignored): Supabase URL + publishable key, team id
-  EVOLVSync/                  App target (thin SwiftUI layer)
-    App/                      @main app, AppDelegate (observers + BGTask), AppModel, AppEnvironment, Platform
-    Views/                    Welcome, Sign in, Connect Apple Health, History range, Import progress,
-                              Dashboard (Sync Now), History, Failed syncs / retry, Settings / disconnect, Theme
+  EVOLVSync/                  App target (SwiftUI)
+    App/                      @main app and tabs, AppModel (account + Apple Health), DataStore (EVOLV Core calls),
+                              AppDelegate (observers + BGTask), AppEnvironment, Platform
+    Views/                    Auth, Today, Food (Journal + editor), Import, Training, Body & Activity, Analytics
+                              (Nutrition, Sleep, Insights, History), More (Goals, Profile, Account, Data, Settings,
+                              Apple Health), Apple Health onboarding / dashboard / history, Components, Theme
     Info.plist                HealthKit usage text, evolv:// URL scheme, BGTask id, background fetch
     EVOLVSync.entitlements    HealthKit + HealthKit background delivery
     PrivacyInfo.xcprivacy     Privacy manifest
     Assets.xcassets           App icon (EVOLV mark), accent and launch colours
   EVOLVSyncKit/               Swift package: everything testable
-    Sources/EVOLVSyncKit/     Configuration, Keychain, Supabase Auth client, REST/RPC client, HealthKit
-                              catalog + reader, SyncEngine, SyncStore, background delivery, NetworkMonitor
-    Sources/EVOLVSyncKitChecks/  Fakes (HealthKit store, EVOLV server, HTTP) and 36 checks
+    Sources/EVOLVSyncKit/     Configuration, Keychain, Supabase Auth (sign in / up, reset, password), REST/RPC client,
+                              CoreEngine (JavaScriptCore host) + CoreModels, HealthKit catalog + reader, SyncEngine,
+                              SyncStore, background delivery, NetworkMonitor; Resources/evolv-core.js (generated)
+    Sources/EVOLVSyncKitChecks/  Fakes (HealthKit store, EVOLV server, Supabase, HTTP) and 45 checks
     Sources/evolv-sync-checks/   `swift run evolv-sync-checks`
     Tests/                    XCTest wrapper running the same checks (`swift test`, Xcode)
 ```
@@ -65,8 +108,8 @@ If Xcode reports a problem with the project file (it was written by hand and cou
 1. iPhone: Settings → Privacy & Security → **Developer Mode** on (iOS asks after the first install from Xcode).
 2. Connect the iPhone, select it as the run destination, press **Run** (⌘R).
 3. With a free Apple ID, trust the developer certificate: Settings → General → VPN & Device Management.
-4. In the app: **Sign in** with your EVOLV email and password → choose categories → Apple's permission sheet → choose history range → the import runs with progress → Dashboard.
-5. On the website: Integrations shows the iPhone as connected, with the import in Sync history.
+4. In the app: **Sign in** with your EVOLV email and password (or create an account). A new account gets the website's default profile, targets and exercise library. Today opens.
+5. Apple Health (optional): **More → Apple Health** → choose categories → Apple's permission sheet → choose history range → the import runs with progress → sync dashboard. On the website, Integrations shows the iPhone as connected.
 
 ## 4. TestFlight and App Store
 
@@ -76,19 +119,22 @@ If Xcode reports a problem with the project file (it was written by hand and cou
 4. App Store review for HealthKit apps needs: a privacy policy URL; a clear purpose string (already in Info.plist); App Privacy answers matching `PrivacyInfo.xcprivacy` (Health & Fitness and email, linked to you, used for app functionality, no tracking); and HealthKit data must not be used for advertising or sold (it is not). Reviewers need a test account: create one on the website.
 5. Export compliance: the app uses only standard HTTPS (`ITSAppUsesNonExemptEncryption = NO`).
 
-## 5. Deep link
+## 5. Deep links
 
-The website's **Open EVOLV Sync on iPhone** button opens `evolv://sync`, which brings the app forward and runs a sync. If the app is not installed, the website shows setup instructions instead. Universal Links would need `/.well-known/apple-app-site-association` at the root of a domain you control; a GitHub Pages project site (`…github.io/Evolv/`) cannot serve one. With a custom domain, add that file and `applinks:your.domain` under Associated Domains.
+The website's **Open EVOLV on iPhone** button opens `evolv://sync`, which brings the app forward and runs an Apple Health sync. `evolv://import` opens the Import tab (handy from a Shortcut after copying Gemini's reply). If the app is not installed, the website shows setup instructions instead. Universal Links would need `/.well-known/apple-app-site-association` at the root of a domain you control; a GitHub Pages project site (`…github.io/Evolv/`) cannot serve one. With a custom domain, add that file and `applinks:your.domain` under Associated Domains.
 
 ## 6. Tests
 
 | What | Command | Needs |
 |---|---|---|
-| Sync engine, auth, API client, models, persistence (36 checks with fake HealthKit + fake server) | `cd ios/EVOLVSyncKit && swift run evolv-sync-checks` | Command Line Tools |
+| Sync engine, auth, API client, models, persistence, and the EVOLV Core bridge in JavaScriptCore (45 checks with fake HealthKit, fake EVOLV server and fake Supabase) | `cd ios/EVOLVSyncKit && swift run evolv-sync-checks` | Command Line Tools |
+| The bundled EVOLV Core in a bare JS context against an in-memory PostgREST (account set-up, food, weight, workouts, PRs, Gemini import, offline, every screen) | `pnpm exec vitest run src/native` | Node |
+| Committed bundle matches `src/` | `pnpm build:ios-core --check` | Node |
+| App target type-checks (all SwiftUI screens) | `ios/scripts/typecheck-app.sh` | Command Line Tools |
 | Same checks under XCTest | `swift test` (or Xcode → EVOLVSyncKit scheme → Test) | Xcode |
 | Server contract the app relies on (real Supabase: RPCs, RLS, idempotency, anchors, disconnect, delete, isolation) | `pnpm db:start && pnpm test:cloud` (`src/lib/health/health.cloud.test.ts`) | Docker |
 | Website with uploaded Apple Health data (desktop, Android, Safari, iPhone WebKit) | see ../TESTING.md (`e2e/apple-health.spec.ts`) | Docker, Playwright |
-| CI | `.github/workflows/ios.yml` runs the checks on macOS for changes under `ios/` | |
+| CI | `.github/workflows/ios.yml`: bundle check and core tests, kit checks, app type-check, and an unsigned iOS Simulator build with Xcode | |
 
 The checks cover:
 
@@ -123,13 +169,13 @@ The checks cover:
 
 ## 7. Physical-device test plan
 
-**None of these have been performed yet.** This code was written and verified on a Mac without Xcode or an iPhone: the core compiles against HealthKit and passes its checks, and the SwiftUI views type-check. The items below need a real iPhone (ideally with an Apple Watch). Record the date, device, iOS version and result for each.
+**None of these have been performed yet.** This code was written and verified on a Mac without Xcode or an iPhone: the core compiles against HealthKit and JavaScriptCore and passes its checks, the bundled EVOLV Core passes its tests, and the SwiftUI views type-check. The items below need a real iPhone (ideally with an Apple Watch). Record the date, device, iOS version and result for each.
 
 | # | Test | Expected |
 |---|---|---|
-| 1 | Build and run on device; first launch | Welcome screen; no crash; dark EVOLV theme |
-| 2 | Sign in with wrong password, then correct | "The email or password is incorrect."; then Connect Apple Health |
-| 3 | Connect: leave some categories off; on Apple's sheet deny one type | Only chosen types requested; app does not claim the denied type is connected; it simply gets no data |
+| 1 | Build and run on device; first launch | Welcome screen ("EVOLV"); no crash; dark EVOLV theme |
+| 2 | Sign in with wrong password, then correct | "The email or password is incorrect."; then Today |
+| 3 | More → Apple Health → Connect: leave some categories off; on Apple's sheet deny one type | Only chosen types requested; app does not claim the denied type is connected; it simply gets no data |
 | 4 | Import "Last 30 days" | Progress per type; counts confirmed; website Integrations shows the iPhone, history, and counts by category |
 | 5 | Compare with the Health app for 3 days | Steps, active / resting energy, exercise and stand match Health (Health's own totals, iPhone + Watch not doubled); weight, resting HR, HRV, VO2 max, sleep stages match |
 | 6 | Sync Now twice with no new data | "No new data"; no duplicates on the website |
@@ -149,5 +195,18 @@ The checks cover:
 | 20 | Delete and reinstall the app, reconnect with the same or shorter history | Reuses server anchors (fast, no re-upload); with a longer history, re-reads it without duplicates |
 | 21 | Travel / change iPhone time zone | Days stay in the EVOLV profile timezone |
 | 22 | Settings → Health → Data Access & Devices → EVOLV Sync: turn a type off | That type stops receiving data; app does not report it as granted |
+
+| 23 | Fresh install, **Create an account** with a new email | Confirmation email (or straight in if confirmation is off); after confirming, sign in → Today with default targets (2,250 kcal) |
+| 24 | Forgot password from Sign in | Reset email arrives; its link opens the website's reset page |
+| 25 | Today: Food → add a meal with a time; Weigh-in; Workout with two exercises and sets | Each appears on Today immediately and on the website within seconds |
+| 26 | Journal: edit an imported entry's calories | Saved; shows "Corrected"; the website shows the same correction and keeps the original values |
+| 27 | Copy a Gemini reply → Import → Paste & preview → Import; then paste the next reply for the same day | First: "new"; second defaults to "Add to the day", re-sent entry numbers show "Updates the stored entry" |
+| 28 | Paste the same reply again | "This exact report was already imported"; Import stays disabled until a choice is made |
+| 29 | Import history → open an import → Delete | Everything it added disappears from Journal; manual entries remain |
+| 30 | Edit the same food entry on the website, then save the stale copy in the app | "This record was changed on another device…"; nothing overwritten |
+| 31 | Airplane mode → add food | "EVOLV could not reach the cloud database. Nothing was saved."; the form stays open |
+| 32 | Goals: save new targets effective today | Today uses them; earlier days keep the old targets (check History) |
+| 33 | Data & export → Full backup → Save to Files | A JSON file that the website's Data Management can restore |
+| 34 | Account → Sign out everywhere | This iPhone returns to Welcome; the website session ends too |
 
 Results so far: _not yet run on a device_.

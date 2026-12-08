@@ -3,7 +3,9 @@ import HealthKit
 import EVOLVSyncKit
 
 /// The app's composition root: one instance of every long-lived service,
-/// created at launch (before HealthKit delivers background updates).
+/// created at launch (before HealthKit delivers background updates): the
+/// Supabase session, EVOLV Core for everything the app shows and saves, and
+/// the Apple Health sync engine.
 @MainActor
 final class AppEnvironment {
     static let shared = AppEnvironment()
@@ -21,6 +23,8 @@ final class AppEnvironment {
     let auth: AuthClient?
     let api: SupabaseSyncAPI?
     let engine: SyncEngine?
+    /// EVOLV Core: the website's repositories, importer and analytics in JavaScriptCore.
+    let core: CoreEngine?
     #if os(iOS)
     let observers: HealthObserverCenter?
     #endif
@@ -37,7 +41,6 @@ final class AppEnvironment {
             cfgError = error.localizedDescription
         }
         config = cfg
-        configError = cfgError
         if let cfg {
             let transport = URLSessionTransport()
             let auth = AuthClient(config: cfg, transport: transport, store: keychain)
@@ -46,6 +49,12 @@ final class AppEnvironment {
             self.auth = auth
             self.api = api
             self.engine = engine
+            do {
+                core = try CoreEngine(script: CoreEngine.bundledScript(), http: CoreHTTP(config: cfg, transport: transport, auth: auth))
+            } catch {
+                core = nil
+                cfgError = error.localizedDescription
+            }
             #if os(iOS)
             observers = HealthObserverCenter(healthStore: healthStore, engine: engine)
             #endif
@@ -53,10 +62,12 @@ final class AppEnvironment {
             auth = nil
             api = nil
             engine = nil
+            core = nil
             #if os(iOS)
             observers = nil
             #endif
         }
+        configError = cfgError
     }
 
     /// Registers HealthKit observers for the enabled types, if this iPhone is

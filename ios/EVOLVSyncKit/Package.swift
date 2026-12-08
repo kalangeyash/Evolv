@@ -16,7 +16,8 @@ let package = Package(
         .library(name: "EVOLVSyncKit", targets: ["EVOLVSyncKit"]),
     ],
     targets: [
-        .target(name: "EVOLVSyncKit"),
+        // Resources/evolv-core.js: the website's domain layer (scripts/build-ios-core.mjs).
+        .target(name: "EVOLVSyncKit", resources: [.copy("Resources/evolv-core.js")]),
         .target(name: "EVOLVSyncKitChecks", dependencies: ["EVOLVSyncKit"]),
         .executableTarget(name: "evolv-sync-checks", dependencies: ["EVOLVSyncKitChecks"]),
         .testTarget(name: "EVOLVSyncKitTests", dependencies: ["EVOLVSyncKitChecks"]),

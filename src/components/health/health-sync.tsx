@@ -90,8 +90,8 @@ export function ConnectionBadge({ integrations }: { integrations: HealthIntegrat
 
 /**
  * The website's "Sync Now". A browser cannot read Apple Health, so this
- * refreshes everything EVOLV Sync has already uploaded and, on an iPhone,
- * asks EVOLV Sync to run. It never claims Apple Health was queried.
+ * refreshes everything the EVOLV iPhone app has already uploaded and, on an
+ * iPhone, asks the app to run. It never claims Apple Health was queried.
  */
 export function useHealthSyncNow(integrations: HealthIntegration[] | undefined) {
   const qc = useQueryClient();
@@ -104,7 +104,7 @@ export function useHealthSyncNow(integrations: HealthIntegration[] | undefined) 
       await invalidateTables(qc, HEALTH);
       const fresh = qc.getQueryData<HealthIntegration[]>(["healthIntegrations"]) ?? integrations ?? [];
       const last = latestSync(fresh).at;
-      toast.success(last ? `Refreshed. EVOLV Sync last uploaded Apple Health data ${relativeTime(last).toLowerCase()}.` : "Refreshed. No Apple Health data has been uploaded yet.");
+      toast.success(last ? `Refreshed. The EVOLV iPhone app last uploaded Apple Health data ${relativeTime(last).toLowerCase()}.` : "Refreshed. No Apple Health data has been uploaded yet.");
     } finally {
       setBusy(false);
     }
@@ -115,7 +115,7 @@ export function useHealthSyncNow(integrations: HealthIntegration[] | undefined) 
     if (r !== "opened") setInstallHelp(true);
   }, []);
 
-  /** Refresh cloud data, then (on iPhone) open EVOLV Sync to fetch new Apple Health data. */
+  /** Refresh cloud data, then (on iPhone) open the EVOLV iPhone app to fetch new Apple Health data. */
   const syncNow = React.useCallback(async () => {
     await refresh();
     if (canOpenCompanion()) await openApp();
@@ -134,7 +134,7 @@ export function SyncNowButtons({ integrations, compact }: { integrations: Health
         <RefreshCw className={s.busy ? "animate-spin" : undefined} /> Sync Now
       </Button>
       <Button variant="outline" size={compact ? "sm" : "md"} onClick={() => (onIPhone ? void s.openApp() : s.setInstallHelp(true))}>
-        <Smartphone /> Open EVOLV Sync on iPhone
+        <Smartphone /> Open EVOLV on iPhone
       </Button>
       <InstallHelpDialog open={s.installHelp} onOpenChange={s.setInstallHelp} onIPhone={onIPhone} />
     </>
@@ -145,20 +145,20 @@ export function InstallHelpDialog({ open, onOpenChange, onIPhone }: { open: bool
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        title={onIPhone ? "EVOLV Sync did not open" : "Open EVOLV Sync on your iPhone"}
+        title={onIPhone ? "EVOLV did not open" : "Open EVOLV on your iPhone"}
         description={onIPhone ? "It is probably not installed on this iPhone yet." : "Apple Health can only be read by an app on the iPhone itself. Browsers, including Safari and the installed EVOLV web app, cannot access it."}
       >
         <ol className="list-decimal space-y-2 pl-5 text-[13.5px]">
-          <li>Install EVOLV Sync on your iPhone (from TestFlight, or built from the <code>ios/</code> folder with Xcode; see the setup guide).</li>
+          <li>Install the EVOLV app on your iPhone (from TestFlight, or built from the <code>ios/</code> folder with Xcode; see the setup guide).</li>
           <li>Sign in with the same email and password you use for EVOLV.</li>
-          <li>Choose which Apple Health data to share and how much history to import.</li>
-          <li>Tap <strong>Sync Now</strong> in EVOLV Sync. New data then also syncs in the background when iOS allows it.</li>
+          <li>Open <strong>More → Apple Health</strong>, choose which data to share and how much history to import.</li>
+          <li>Tap <strong>Sync Now</strong> there. New data then also syncs in the background when iOS allows it.</li>
         </ol>
         <Callout className="mt-4" tone="info">
-          Already installed? Open EVOLV Sync from your Home Screen and tap Sync Now, then come back here: new records appear automatically.
+          Already installed? Open EVOLV from your Home Screen (More → Apple Health → Sync Now), then come back here: new records appear automatically.
         </Callout>
         <p className="mt-3 text-[12.5px] text-muted">
-          Setup guide: <Link className="text-accent-text hover:underline" href="/integrations/#setup">Integrations → Set up EVOLV Sync</Link>
+          Setup guide: <Link className="text-accent-text hover:underline" href="/integrations/#setup">Integrations → Set up Apple Health on iPhone</Link>
         </p>
       </DialogContent>
     </Dialog>
