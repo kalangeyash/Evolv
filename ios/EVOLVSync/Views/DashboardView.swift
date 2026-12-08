@@ -1,8 +1,8 @@
 import SwiftUI
 import EVOLVSyncKit
 
-/// The synchronization dashboard: status, Sync Now, and the last result.
-struct DashboardView: View {
+/// The Apple Health sync dashboard: status, Sync Now, and the last result.
+struct HealthDashboardView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -27,20 +27,19 @@ struct DashboardView: View {
                     }
                 }
                 CategoriesCard()
-                Text("iOS decides when EVOLV Sync may run in the background. New Apple Health data usually reaches EVOLV within about an hour, sometimes later, and immediately when you tap Sync Now.")
+                Text("iOS decides when EVOLV may run in the background. New Apple Health data usually reaches EVOLV within about an hour, sometimes later, and immediately when you tap Sync Now.")
                     .font(.footnote).foregroundStyle(Theme.faint)
                     .padding(.horizontal, 4)
             }
             .padding(16)
         }
         .refreshable { await model.syncNow() }
-        .navigationTitle("EVOLV Sync")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     NavigationLink { HistoryView() } label: { Label("Sync history", systemImage: "clock.arrow.circlepath") }
                     NavigationLink { IssuesView() } label: { Label("Failed syncs and retry", systemImage: "exclamationmark.arrow.circlepath") }
-                    NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") }
+                    NavigationLink { HealthSettingsView() } label: { Label("Apple Health settings", systemImage: "gearshape") }
                 } label: {
                     Image(systemName: "ellipsis.circle").foregroundStyle(Theme.accent)
                 }

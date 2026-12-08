@@ -41,7 +41,7 @@ export function AppleHealthWidget({ date, sessions }: { date: ISODate; sessions:
       <Card>
         <CardHeader title={<span className="flex items-center gap-2"><HeartPulse className="size-4 text-[var(--r-move)]" aria-hidden />Apple Health</span>} action={<ConnectionBadge integrations={integrations} />} />
         <CardBody className="space-y-3 text-[13.5px]">
-          <p className="text-muted">See steps, workouts, sleep, weight and heart data from your iPhone and Apple Watch here, automatically. It needs the EVOLV Sync iPhone app, because browsers cannot read Apple Health.</p>
+          <p className="text-muted">See steps, workouts, sleep, weight and heart data from your iPhone and Apple Watch here, automatically. It needs the EVOLV iPhone app (More → Apple Health), because browsers cannot read Apple Health.</p>
           <Link href="/integrations/" className="font-medium text-accent-text hover:underline">Set up Apple Health</Link>
         </CardBody>
       </Card>

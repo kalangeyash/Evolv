@@ -73,14 +73,14 @@ export function SleepView() {
     <div>
       <PageHeader
         title="Sleep & Recovery"
-        description="From Apple Health, synced by EVOLV Sync. Nights without sleep data are gaps, never zero hours."
+        description="From Apple Health, synced by the EVOLV iPhone app. Nights without sleep data are gaps, never zero hours."
         actions={<Segmented label="Range" value={days} onChange={setDays} options={[{ value: 7, label: "7 days" }, { value: 30, label: "30 days" }, { value: 90, label: "90 days" }]} />}
       />
       {!hasAny ? (
         <EmptyState
           icon={<MoonStar />}
           title="No sleep or recovery data in this range"
-          body={integrations.length ? "EVOLV Sync has not uploaded sleep, resting heart rate or HRV for these days. Sleep needs Apple Watch (or another sleep app) writing to Apple Health." : "Connect Apple Health with the EVOLV Sync iPhone app to see sleep stages, resting heart rate and HRV here."}
+          body={integrations.length ? "The EVOLV iPhone app has not uploaded sleep, resting heart rate or HRV for these days. Sleep needs Apple Watch (or another sleep app) writing to Apple Health." : "Connect Apple Health in the EVOLV iPhone app to see sleep stages, resting heart rate and HRV here."}
           action={{ label: integrations.length ? "Open Sync Center" : "Set up Apple Health", href: "/integrations/" }}
         />
       ) : (

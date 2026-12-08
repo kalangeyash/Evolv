@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>EVOLV Sync</string>
+	<string>EVOLV</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -46,7 +46,7 @@
 		<true/>
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
-	<string>EVOLV Sync reads the Apple Health data you choose (activity, workouts, sleep, body measurements, heart, nutrition) and uploads it to your own EVOLV account so you can see it on the EVOLV website. It never writes to Apple Health.</string>
+	<string>EVOLV reads the Apple Health data you choose (activity, workouts, sleep, body measurements, heart, nutrition) and saves it to your own EVOLV account, so your rings, workouts, sleep and weight appear in EVOLV on this iPhone and on the web. It never writes to Apple Health.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.evolv.sync.refresh</string>

@@ -85,10 +85,75 @@ public actor AuthClient {
         }
     }
 
-    /// Ends this device's session (other devices stay signed in).
-    public func signOut() async {
+    /// The outcome of creating an account.
+    public enum SignUpResult: Sendable, Equatable {
+        /// Signed in straight away (email confirmation is off for the project).
+        case signedIn(AuthSession)
+        /// Supabase sent a confirmation email; sign in after following its link.
+        case confirmationSent
+    }
+
+    /// Creates an EVOLV account (the same account system as the website).
+    /// `redirectTo` is where the confirmation link lands (the website's sign-in page).
+    public func signUp(email: String, password: String, redirectTo: URL?) async throws -> SignUpResult {
+        var url = config.supabaseURL.appendingPathComponent("auth/v1/signup")
+        if let redirectTo { url = url.appending(queryItems: [URLQueryItem(name: "redirect_to", value: redirectTo.absoluteString)]) }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["email": email.trimmingCharacters(in: .whitespacesAndNewlines), "password": password])
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(config.publishableKey, forHTTPHeaderField: "apikey")
+        let (data, http) = try await transport.send(req)
+        guard (200..<300).contains(http.statusCode) else { throw Self.authError(status: http.statusCode, data: data) }
+        if let t = try? JSONDecoder().decode(TokenResponse.self, from: data) {
+            let s = session(from: t)
+            try save(s)
+            return .signedIn(s)
+        }
+        return .confirmationSent
+    }
+
+    /// Emails a password-reset link. Succeeds whether or not the address has an
+    /// account (no account enumeration); rate limits and network errors throw.
+    public func sendPasswordReset(email: String, redirectTo: URL?) async throws {
+        var url = config.supabaseURL.appendingPathComponent("auth/v1/recover")
+        if let redirectTo { url = url.appending(queryItems: [URLQueryItem(name: "redirect_to", value: redirectTo.absoluteString)]) }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["email": email.trimmingCharacters(in: .whitespacesAndNewlines)])
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(config.publishableKey, forHTTPHeaderField: "apikey")
+        let (data, http) = try await transport.send(req)
+        if http.statusCode == 429 || http.statusCode >= 500 { throw Self.authError(status: http.statusCode, data: data) }
+    }
+
+    /// Changes the signed-in user's password.
+    public func updatePassword(_ password: String) async throws {
+        let token = try await accessToken()
+        var req = URLRequest(url: config.supabaseURL.appendingPathComponent("auth/v1/user"))
+        req.httpMethod = "PUT"
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["password": password])
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(config.publishableKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, http) = try await transport.send(req)
+        guard (200..<300).contains(http.statusCode) else { throw Self.authError(status: http.statusCode, data: data) }
+    }
+
+    /// The website's password rule (src/components/auth/auth-provider.tsx).
+    public static let minPasswordLength = 10
+    public static func passwordProblem(_ pw: String) -> String? {
+        if pw.count < minPasswordLength { return "Use at least \(minPasswordLength) characters." }
+        if pw.rangeOfCharacter(from: .letters) == nil || pw.rangeOfCharacter(from: .decimalDigits) == nil { return "Use both letters and numbers." }
+        if pw.count > 72 { return "Use at most 72 characters." }
+        return nil
+    }
+
+    /// Ends this device's session (other devices stay signed in), or every
+    /// session of the account with `everywhere`.
+    public func signOut(everywhere: Bool = false) async {
         if let s = session {
-            var req = URLRequest(url: config.supabaseURL.appendingPathComponent("auth/v1/logout").appending(queryItems: [URLQueryItem(name: "scope", value: "local")]))
+            var req = URLRequest(url: config.supabaseURL.appendingPathComponent("auth/v1/logout").appending(queryItems: [URLQueryItem(name: "scope", value: everywhere ? "global" : "local")]))
             req.httpMethod = "POST"
             req.setValue(config.publishableKey, forHTTPHeaderField: "apikey")
             req.setValue("Bearer \(s.accessToken)", forHTTPHeaderField: "Authorization")
@@ -131,13 +196,31 @@ public actor AuthClient {
         let (data, http) = try await transport.send(req)
         if http.statusCode == 200 {
             guard let t = try? JSONDecoder().decode(TokenResponse.self, from: data) else { throw EVOLVError.invalidResponse }
-            let expires = t.expires_at.map { Date(timeIntervalSince1970: $0) } ?? now().addingTimeInterval(t.expires_in ?? 3600)
-            return AuthSession(accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: expires, userID: t.user.id, email: t.user.email)
+            return session(from: t)
         }
+        // Temporary: never end a session because of a rate limit or an outage.
         if http.statusCode >= 500 || http.statusCode == 429 { throw EVOLVError.network("Sign-in service unavailable (\(http.statusCode))") }
+        throw Self.authError(status: http.statusCode, data: data)
+    }
+
+    private func session(from t: TokenResponse) -> AuthSession {
+        let expires = t.expires_at.map { Date(timeIntervalSince1970: $0) } ?? now().addingTimeInterval(t.expires_in ?? 3600)
+        return AuthSession(accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: expires, userID: t.user.id, email: t.user.email)
+    }
+
+    /// Supabase Auth error → the website's wording (describeAuthError).
+    static func authError(status: Int, data: Data) -> EVOLVError {
+        if status == 429 { return .signInFailed("Too many attempts. Wait a minute and try again.") }
+        if status >= 500 { return .network("Sign-in service unavailable (\(status))") }
         let e = try? JSONDecoder().decode(AuthErrorBody.self, from: data)
         let raw = e?.error_description ?? e?.msg ?? e?.message ?? e?.error ?? "Sign-in failed"
-        let friendly = raw.lowercased().contains("invalid login") ? "The email or password is incorrect." : raw
-        throw EVOLVError.signInFailed(friendly)
+        let l = raw.lowercased()
+        if l.contains("invalid login") { return .signInFailed("The email or password is incorrect.") }
+        if l.contains("email not confirmed") { return .signInFailed("Confirm your email first: open the link EVOLV sent you, then sign in.") }
+        if l.contains("already registered") || l.contains("already been registered") { return .signInFailed("An account with this email already exists. Sign in instead.") }
+        if l.contains("signups not allowed") || l.contains("signup is disabled") { return .signInFailed("New accounts are not open. Ask the owner for an invitation.") }
+        if l.contains("same password") || l.contains("different from the old") { return .signInFailed("Choose a password different from your current one.") }
+        if l.contains("weak") || l.contains("password should") { return .signInFailed("That password is too weak. Use at least 10 characters with letters and numbers.") }
+        return .signInFailed(raw)
     }
 }

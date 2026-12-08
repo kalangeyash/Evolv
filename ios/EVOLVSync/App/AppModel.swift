@@ -2,9 +2,11 @@ import Foundation
 import Observation
 import EVOLVSyncKit
 
-/// UI state for EVOLV Sync. All work happens in EVOLVSyncKit's SyncEngine;
-/// this model drives the screens and never shows success before the server
-/// confirmed it (SyncReport.serverConfirmed).
+/// App-level state: which top-level screen shows (account flows or the app),
+/// and the Apple Health connection, which is now one feature of EVOLV rather
+/// than the whole app. Everything the user logs or reads goes through
+/// `DataStore` (EVOLV Core); Apple Health sync work happens in EVOLVSyncKit's
+/// SyncEngine, and its UI never shows success before the server confirmed it.
 @MainActor
 @Observable
 final class AppModel {
@@ -13,13 +15,23 @@ final class AppModel {
         case configurationError(String)
         case welcome
         case signIn
-        case connectHealth
+        case signUp
+        case forgotPassword
+        /// Signed in, account being set up or checked.
+        case preparing
+        case accountError(String)
+        case main
+    }
+
+    /// Steps of the Apple Health section (More → Apple Health).
+    enum HealthStep: Equatable {
+        case connect
         case chooseHistory
         case importing
         case dashboard
     }
 
-    /// What the dashboard shows as the current state.
+    /// What the sync dashboard shows as the current state.
     enum Status: Equatable {
         case ready
         case working(SyncProgress)
@@ -28,20 +40,30 @@ final class AppModel {
 
     var screen: Screen = .loading
     var session: AuthSession?
+    var errorMessage: String?
+    /// Shown on Sign in after the session ended elsewhere.
+    var notice: String?
+
+    // Apple Health
+    var healthStep: HealthStep = .connect
     var state = PersistedSyncState()
     var isSyncing = false
     var progress: SyncProgress?
     var lastReport: SyncReport?
-    var errorMessage: String?
     var enabledCategories: Set<HealthCategory> = Set(HealthCategory.allCases)
     var selectedRange: HistoryRange = .days90
     var isOnline = true
 
+    let data: DataStore
     private let env: AppEnvironment
     private var observer: NSObjectProtocol?
 
     init() {
         env = AppEnvironment.shared
+        data = DataStore(core: AppEnvironment.shared.core)
+        data.onSessionEnded = { [weak self] in
+            Task { @MainActor in self?.sessionEnded() }
+        }
     }
 
     var status: Status {
@@ -51,6 +73,8 @@ final class AppModel {
     }
 
     var websiteURL: URL? { env.config?.websiteURL }
+    var healthConnected: Bool { state.integrationID != nil }
+    var healthAvailable: Bool { env.source.isAvailable }
 
     // MARK: Launch
 
@@ -63,19 +87,20 @@ final class AppModel {
         await engine.setProgressHandler { [weak self] p in
             Task { @MainActor in self?.progress = p }
         }
-        observer = NotificationCenter.default.addObserver(forName: .evolvSyncRunFinished, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.reload() }
+        if observer == nil {
+            observer = NotificationCenter.default.addObserver(forName: .evolvSyncRunFinished, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    await self?.reload()
+                    self?.data.refresh()
+                }
+            }
         }
         session = await auth.session
         await reload()
         if session == nil {
             screen = .welcome
-        } else if state.integrationID == nil {
-            screen = .connectHealth
-        } else if !state.initialImportCompleted && state.history.isEmpty {
-            screen = .chooseHistory
         } else {
-            screen = .dashboard
+            await enterApp()
         }
     }
 
@@ -87,12 +112,21 @@ final class AppModel {
             enabledCategories = Set(state.enabledTypes.map(\.category))
         }
         if let range = state.historyRange { selectedRange = range }
+        if !isSyncing || healthStep != .importing {
+            healthStep = state.integrationID == nil ? (healthStep == .chooseHistory ? .chooseHistory : .connect) : .dashboard
+        }
     }
 
-    /// When the app comes to the foreground: catch up if it has been a while
-    /// or a retry is due (e.g. after days without opening the app).
+    /// Coming back to the foreground: refresh what is on screen, and catch up
+    /// on Apple Health if it has been a while or a retry is due.
     func becameActive() async {
-        guard screen == .dashboard, let engine = env.engine, !isSyncing else { return }
+        guard screen == .main else { return }
+        if Day.today != data.selectedDate, data.selectedDate == Day.shift(Day.today, -1) {
+            // The app was left open overnight on "today": follow the calendar.
+            data.selectedDate = Day.today
+        }
+        data.refresh()
+        guard healthConnected, let engine = env.engine, !isSyncing else { return }
         await reload()
         let stale = state.lastAttemptAt.map { Date().timeIntervalSince($0) > 15 * 60 } ?? true
         if await engine.isRetryDue() || stale {
@@ -102,6 +136,27 @@ final class AppModel {
 
     // MARK: Account
 
+    /// Signed in: make sure the account has its profile, targets and
+    /// settings (a new account gets the website's defaults), then open the app.
+    func enterApp() async {
+        guard let core = env.core, let s = session else { return }
+        core.setUserID(s.userID)
+        screen = .preparing
+        do {
+            struct Status: Decodable { let initialized: Bool }
+            let status: Status = try await core.call("account.status")
+            if !status.initialized {
+                let _: Status = try await core.call("account.startFresh")
+            }
+            data.reset()
+            screen = .main
+        } catch let e as CoreFailure where e.isAuthenticationRequired {
+            sessionEnded()
+        } catch {
+            screen = .accountError(error.localizedDescription)
+        }
+    }
+
     func signIn(email: String, password: String) async {
         guard let auth = env.auth, let engine = env.engine else { return }
         errorMessage = nil
@@ -109,23 +164,81 @@ final class AppModel {
             let s = try await auth.signIn(email: email, password: password)
             try await engine.prepare(forUser: s.userID)
             session = s
+            notice = nil
             await reload()
-            screen = state.integrationID == nil ? .connectHealth : .dashboard
+            await enterApp()
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    /// Signing out also disconnects this iPhone: syncing needs a session, and
-    /// the website should not show a connection that can no longer upload.
-    func signOut() async {
-        await disconnect()
-        await env.auth?.signOut()
+    /// Returns a message to show when the account needs email confirmation.
+    func signUp(email: String, password: String) async -> String? {
+        guard let auth = env.auth, let engine = env.engine else { return nil }
+        errorMessage = nil
+        do {
+            switch try await auth.signUp(email: email, password: password, redirectTo: websiteURL?.appendingPathComponent("login/")) {
+            case .signedIn(let s):
+                try await engine.prepare(forUser: s.userID)
+                session = s
+                await reload()
+                await enterApp()
+                return nil
+            case .confirmationSent:
+                return "Check \(email) for a confirmation link from EVOLV, open it, then sign in here."
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func sendPasswordReset(email: String) async -> Bool {
+        guard let auth = env.auth else { return false }
+        errorMessage = nil
+        do {
+            try await auth.sendPasswordReset(email: email, redirectTo: websiteURL?.appendingPathComponent("reset-password/"))
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func changePassword(_ password: String) async -> String? {
+        do {
+            try await env.auth?.updatePassword(password)
+            return nil
+        } catch EVOLVError.authenticationRequired {
+            sessionEnded()
+            return "Your session has ended. Sign in again."
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Signing out also disconnects Apple Health on this iPhone: syncing
+    /// needs a session, and the website should not show a connection that
+    /// can no longer upload.
+    func signOut(everywhere: Bool = false) async {
+        if healthConnected { await disconnect() }
+        await env.auth?.signOut(everywhere: everywhere)
+        env.core?.setUserID(nil)
         session = nil
+        data.reset()
         screen = .welcome
     }
 
-    // MARK: Connecting
+    /// The session ended elsewhere (password changed, signed out everywhere, expired).
+    func sessionEnded() {
+        guard screen != .signIn, screen != .welcome else { return }
+        session = nil
+        env.core?.setUserID(nil)
+        notice = "Your session has ended. Sign in again; nothing you had saved is lost."
+        screen = .signIn
+    }
+
+    // MARK: Apple Health: connecting
 
     var selectedTypes: [SyncTypeID] {
         SyncTypeID.allCases.filter { enabledCategories.contains($0.category) }
@@ -140,7 +253,7 @@ final class AppModel {
         do {
             // Apple's sheet appears only for types not asked about before.
             try await env.source.requestAuthorization(for: selectedTypes)
-            screen = state.integrationID == nil || !state.initialImportCompleted ? .chooseHistory : .dashboard
+            healthStep = state.integrationID == nil || !state.initialImportCompleted ? .chooseHistory : .dashboard
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -157,9 +270,9 @@ final class AppModel {
         }
         await reload()
         env.startObservers(types: state.enabledTypes)
-        screen = .importing
+        healthStep = .importing
         await run(.initial)
-        screen = .dashboard
+        healthStep = state.integrationID == nil ? .connect : .dashboard
     }
 
     /// Imports a longer history after the fact (e.g. from 30 days to a year).
@@ -191,10 +304,11 @@ final class AppModel {
         await env.stopObservers()
         await env.engine?.disconnect()
         await reload()
-        if session != nil { screen = .connectHealth }
+        healthStep = .connect
+        data.refresh()
     }
 
-    // MARK: Syncing
+    // MARK: Apple Health: syncing
 
     func syncNow() async { await run(.manual) }
 
@@ -216,16 +330,16 @@ final class AppModel {
         await reload()
         switch report.outcome {
         case .authenticationRequired:
-            session = nil
-            screen = .signIn
-            errorMessage = report.message
+            sessionEnded()
         case .disconnectedRemotely:
             await env.stopObservers()
-            screen = .connectHealth
+            healthStep = .connect
             errorMessage = report.message
         default:
             break
         }
+        // Freshly uploaded Health data feeds Activity, Sleep, Body and Training.
+        data.refresh()
         #if os(iOS)
         await BackgroundRefresh.schedule()
         #endif

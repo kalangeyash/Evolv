@@ -562,6 +562,10 @@ public func runAllChecks() async -> Bool {
         r.expect(!body.contains("user_id") && !body.contains("user-a"), "no user id in the payload")
     }
 
+    // MARK: EVOLV Core (the website's domain layer in JavaScriptCore)
+
+    await runCoreChecks(r)
+
     print("\(r.passed) passed, \(r.failures.count) failed")
     for f in r.failures { print("  FAIL \(f)") }
     return r.failures.isEmpty

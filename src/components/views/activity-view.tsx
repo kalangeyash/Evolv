@@ -63,7 +63,7 @@ export function ActivityView() {
     <div>
       <PageHeader
         title="Activity"
-        description={integrations.length ? "Apple Watch and iPhone metrics from Apple Health (via EVOLV Sync) and your daily reports. Move calories are active energy only, not your total daily burn." : "Apple Watch metrics arrive through your daily reports, or from Apple Health with the EVOLV Sync iPhone app. Move calories are active energy only, not your total daily burn."}
+        description={integrations.length ? "Apple Watch and iPhone metrics from Apple Health (via the EVOLV iPhone app) and your daily reports. Move calories are active energy only, not your total daily burn." : "Apple Watch metrics arrive through your daily reports, or from Apple Health with the EVOLV iPhone app. Move calories are active energy only, not your total daily burn."}
         actions={<Segmented label="Range" value={days} onChange={setDays} options={[{ value: 7, label: "7 days" }, { value: 30, label: "30 days" }, { value: 90, label: "90 days" }]} />}
       />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
@@ -101,7 +101,7 @@ export function ActivityView() {
       </div>
 
       {s.daysWithData === 0 ? (
-        <EmptyState className="mt-4" title="No activity in this range" body="Connect Apple Health with EVOLV Sync, import a daily report that includes your Apple Watch summary, or add a day manually." action={integrations.length ? { label: "Import a report", href: "/import/" } : { label: "Connect Apple Health", href: "/integrations/" }} />
+        <EmptyState className="mt-4" title="No activity in this range" body="Connect Apple Health in the EVOLV iPhone app, import a daily report that includes your Apple Watch summary, or add a day manually." action={integrations.length ? { label: "Import a report", href: "/import/" } : { label: "Connect Apple Health", href: "/integrations/" }} />
       ) : (
         <>
           <div className="mt-4 grid gap-4 lg:grid-cols-2">

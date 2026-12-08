@@ -19,6 +19,29 @@ enum Theme {
     static let warn = Color(hex: 0xE0A526)
     static let bad = Color(hex: 0xEF7A69)
     static let radius: CGFloat = 16
+
+    // Data colours (src/app/globals.css, dark theme). Always paired with a label.
+    static let calories = Color(hex: 0xE6E2D5)
+    static let protein = Color(hex: 0x6A9F22)
+    static let carbs = Color(hex: 0x338CED)
+    static let fat = Color(hex: 0xE24D8B)
+    static let fiber = Color(hex: 0xCA9310)
+    static let move = Color(hex: 0xE24D8B)
+    static let exercise = Color(hex: 0x6A9F22)
+    static let stand = Color(hex: 0x26B0CC)
+    static let body = Color(hex: 0x9887EF)
+    static let strength = Color(hex: 0xE76624)
+    static let grid = Color(hex: 0x1D201E)
+
+    static func color(for n: Nutrient) -> Color {
+        switch n {
+        case .calories: return calories
+        case .protein: return protein
+        case .carbs: return carbs
+        case .fat: return fat
+        case .fiber: return fiber
+        }
+    }
 }
 
 extension Color {
