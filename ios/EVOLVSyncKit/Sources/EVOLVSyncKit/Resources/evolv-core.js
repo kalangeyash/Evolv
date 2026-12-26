@@ -3731,6 +3731,14 @@ async getSession() {
 		get size() {
 			return this.ops.length;
 		}
+		/** A serialisable copy for the offline outbox; replaying it keeps the same request id. */
+		snapshot() {
+			return {
+				requestId: this.requestId,
+				ops: structuredClone(this.ops),
+				tables: [...this.touched]
+			};
+		}
 		async commit(opts = {}) {
 			if (!this.ops.length) return [];
 			if (isOffline()) throw new OfflineError();
