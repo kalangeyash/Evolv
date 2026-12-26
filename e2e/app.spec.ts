@@ -22,6 +22,10 @@ function trackErrors(page: Page) {
     // WebKit reports link prefetches cancelled by navigation as "access control" errors.
     // Every such URL was verified to serve 200; they are not application errors.
     if (/due to access control checks/.test(m.text())) return;
+    // Firefox logs this for chunk requests aborted when the test navigates or
+    // reloads mid-load. With the same routes visited after network idle it
+    // never appears (verified); no page fails to render.
+    if (/A ServiceWorker intercepted the request and encountered an unexpected error/.test(m.text())) return;
     errors.push(m.text());
   });
   return errors;
@@ -35,6 +39,7 @@ async function importReport(page: Page, text = REPORT) {
 }
 
 test("every page renders without errors and nested routes survive a refresh", async ({ page }) => {
+  test.setTimeout(120_000); // 25 routes, each loaded twice
   const errors = trackErrors(page);
   for (const r of ROUTES) {
     await page.goto(r);

@@ -11,6 +11,10 @@
  * anything fails, the transaction rolls back and your current data stays.
  */
 import { z } from "zod";
+// Validate without Zod's JIT: its feature probe calls Function(""), which the
+// app's Content-Security-Policy (no 'unsafe-eval') blocks. The probe's error is
+// caught, but browsers such as Firefox report it as a CSP violation.
+z.config({ jitless: true });
 import { selectAll } from "@/lib/cloud/read";
 import { Tx } from "@/lib/cloud/tx";
 import { INSERT_ORDER, LEGACY_TABLE_NAMES, TABLES, TABLE_NAMES, V2_TABLE_NAMES, type TableName } from "@/lib/cloud/tables";

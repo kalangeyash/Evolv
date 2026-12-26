@@ -19,7 +19,8 @@ function trackErrors(page: Page) {
     if (!/due to access control checks/.test(e.message)) errors.push(e.message);
   });
   page.on("console", (m) => {
-    if (m.type() === "error" && !/due to access control checks/.test(m.text())) errors.push(m.text());
+    // WebKit prefetch noise, and Firefox's log for chunk requests aborted by navigation (see app.spec.ts).
+    if (m.type() === "error" && !/due to access control checks|A ServiceWorker intercepted the request and encountered an unexpected error/.test(m.text())) errors.push(m.text());
   });
   return errors;
 }
