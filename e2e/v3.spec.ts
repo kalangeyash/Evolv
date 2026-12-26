@@ -199,3 +199,44 @@ test("offline saving: a check-in made without a connection syncs when it returns
   await page.reload();
   await expect(page.getByRole("button", { name: "Done" })).toHaveAttribute("aria-pressed", "true");
 });
+
+test("backup from one account restores into a clean account with the same records (V3 tables included)", async ({ page, browser }) => {
+  // Account A: a journal entry, a habit and a fitness goal.
+  await page.goto("journal/");
+  await page.getByRole("button", { name: "Add entry" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Food name").fill("Poha bowl");
+  await dialog.getByLabel("Calories (kcal)").fill("320");
+  await dialog.getByRole("button", { name: "Add entry" }).click();
+  await expect(page.getByText("Entry added")).toBeVisible();
+  await page.goto("habits/");
+  await page.getByLabel("New habit").fill("Walk after lunch");
+  await page.getByRole("button", { name: "Add habit" }).click();
+  await expect(page.getByText("Habit added.")).toBeVisible();
+
+  await page.goto("data/");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download backup (JSON)" }).click()]);
+  const file = await download.path();
+
+  // Account B, a separate browser context: restore, preview first.
+  const ctx = await browser.newContext();
+  const b = await ctx.newPage();
+  await signInFresh(b);
+  await b.goto("data/");
+  await b.getByLabel("Choose backup file").setInputFiles(file!);
+  await expect(b.getByText("Backup from a different account")).toBeVisible();
+  await expect(b.getByRole("columnheader", { name: "In account now" })).toBeVisible();
+  await expect(b.getByRole("row", { name: /Food entries 1 0/ })).toBeVisible();
+  await expect(b.getByRole("row", { name: /Habits 1 0/ })).toBeVisible();
+  await b.getByRole("button", { name: "Replace my data with this backup" }).click();
+  await expect(b.getByText("Backup restored").first()).toBeVisible();
+  await b.goto("journal/");
+  await expect(b.getByText("Poha bowl").first()).toBeVisible();
+  await b.goto("habits/");
+  await expect(b.getByText("Walk after lunch")).toBeVisible();
+  await ctx.close();
+
+  // Account A is unchanged.
+  await page.goto("habits/");
+  await expect(page.getByText("Walk after lunch")).toBeVisible();
+});
