@@ -87,7 +87,11 @@ describe("commitImport", () => {
   });
 
   it("two identical commits racing (two devices, or a repeated tap) save the day once (BUG-008)", async () => {
-    const opts = { report: parse(), rawText: RAW, mode: "new" as const, totalsChoice: "calculated" as const, recordWeight: true };
+    // No activity: activity_entries is unique per day, which would abort the
+    // second batch by accident. Food-only replies (one meal per message) have
+    // no such guard, so the test uses one.
+    const report = { ...parse(), activity: null };
+    const opts = { report, rawText: RAW, mode: "new" as const, totalsChoice: "calculated" as const, recordWeight: true };
     const [a, b] = await Promise.allSettled([commitImport(opts), commitImport(opts)]);
     const ok = [a, b].filter((x): x is PromiseFulfilledResult<Awaited<ReturnType<typeof commitImport>>> => x.status === "fulfilled").map((x) => x.value);
     expect(ok.length).toBeGreaterThanOrEqual(1);
