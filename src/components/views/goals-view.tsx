@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Callout, LoadingBlock } from "@/components/ui/feedback";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input, numToInput, parseInputNumber } from "@/components/ui/input";
+import { FitnessGoalsCard } from "@/components/v3/fitness-goals-card";
+import { MaintenanceCard } from "@/components/v3/maintenance-card";
 
 const FIELDS: { k: keyof GoalTargets; label: string; required?: boolean; group: "nutrition" | "activity" | "body" }[] = [
   { k: "calories", label: "Calories (kcal)", required: true, group: "nutrition" },
@@ -171,6 +173,10 @@ export function GoalsView() {
             </CardBody>
           </Card>
         </div>
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <FitnessGoalsCard />
+        <MaintenanceCard />
       </div>
       <ConfirmDialog
         open={!!del}

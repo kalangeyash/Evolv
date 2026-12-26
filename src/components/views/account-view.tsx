@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { DeleteAccountCard } from "@/components/v3/delete-account-card";
 import { KeyRound, LogOut, MonitorSmartphone, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { getSupabase } from "@/lib/supabase/client";
@@ -100,6 +101,7 @@ export function AccountView() {
             )}
           </CardBody>
         </Card>
+        <DeleteAccountCard />
       </div>
       <ConfirmDialog
         open={globalOpen}

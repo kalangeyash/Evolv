@@ -5,15 +5,19 @@
  * real records, and local-data cleanup on sign-out.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { signInFresh } from "./auth";
+import { signIn, signInFresh } from "./auth";
 
+let user: { email: string; password: string };
 test.beforeEach(async ({ page }) => {
-  await signInFresh(page);
+  user = await signInFresh(page);
 });
 
 function trackErrors(page: Page) {
   const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  // WebKit reports prefetches cancelled by navigation as "access control" errors (see app.spec.ts).
+  page.on("pageerror", (e) => {
+    if (!/due to access control checks/.test(e.message)) errors.push(e.message);
+  });
   page.on("console", (m) => {
     if (m.type() === "error" && !/due to access control checks/.test(m.text())) errors.push(m.text());
   });
@@ -107,6 +111,8 @@ test("the simulator never changes real goals", async ({ page }) => {
   const goalsText = async () => {
     await page.goto("goals/");
     await expect(page.getByText("Initial targets")).toBeVisible();
+    await expect(page.getByText("Maintenance estimate")).toBeVisible();
+    await expect(page.getByText(/Not enough evidence yet/)).toBeVisible();
     return page.locator("main").innerText();
   };
   const before = await goalsText();
@@ -127,4 +133,48 @@ test("signing out removes this account's workout draft from the device", async (
   await page.getByRole("button", { name: "Sign out of this device" }).click();
   await page.waitForURL(/\/login\//);
   expect(await drafts()).toBe(0);
+});
+
+test("fitness goals keep their history; maintenance is never changed without confirmation", async ({ page }) => {
+  await page.goto("goals/");
+  await page.getByLabel("Goal title").fill("Run 5 km");
+  await page.getByRole("button", { name: "Add goal" }).click();
+  await expect(page.getByText("Goal added.")).toBeVisible();
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText("Goal paused.")).toBeVisible();
+  await page.getByRole("button", { name: "History (2)" }).click();
+  await expect(page.getByText(/: active, primary/)).toBeVisible();
+  await expect(page.getByText(/: paused, primary/)).toBeVisible();
+  // A new account has no evidence, so no suggestion and no apply button.
+  await expect(page.getByText(/Not enough evidence yet/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Review and use/ })).toHaveCount(0);
+});
+
+test("training and food preferences save and reload", async ({ page }) => {
+  await page.goto("profile/");
+  await page.getByLabel("Diet type (for suggestions)").selectOption("eggetarian");
+  await page.getByLabel("Allergies and foods you don't eat").fill("peanut, mushroom");
+  await page.getByRole("button", { name: "Mon" }).click();
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  await expect(page.getByText("Preferences saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Diet type (for suggestions)")).toHaveValue("eggetarian");
+  await expect(page.getByLabel("Allergies and foods you don't eat")).toHaveValue("peanut, mushroom");
+  await expect(page.getByRole("button", { name: "Mon" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("account deletion needs the phrase, then removes the account", async ({ page }) => {
+  await page.goto("account/");
+  const del = page.getByRole("button", { name: "3. Delete my account" });
+  await expect(del).toBeDisabled();
+  await page.getByLabel(/Type DELETE MY ACCOUNT/).fill("delete my account");
+  await expect(del).toBeDisabled();
+  await page.getByLabel(/Type DELETE MY ACCOUNT/).fill("DELETE MY ACCOUNT");
+  await del.click();
+  await page.getByRole("button", { name: "Delete everything" }).click();
+  await page.waitForURL(/\/login\//);
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await signIn(page, user);
+  await expect(page.getByText("That email and password do not match.")).toBeVisible();
 });

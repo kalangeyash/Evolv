@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { LoadingBlock } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea, numToInput, parseInputNumber } from "@/components/ui/input";
 import { MEASUREMENT_LABEL } from "@/lib/utils/format";
+import { FitnessProfileCard } from "@/components/v3/fitness-profile-card";
 
 type Form = Record<string, string>;
 
@@ -262,6 +263,9 @@ export function ProfileView() {
             </CardBody>
           </Card>
         </div>
+      </div>
+      <div className="mt-4">
+        <FitnessProfileCard profile={profile} />
       </div>
     </div>
   );
