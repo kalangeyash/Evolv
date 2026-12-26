@@ -79,7 +79,11 @@ const clip = (z: number) => Math.max(-3, Math.min(3, z));
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const statusOf = (z: number): RecoveryComponent["status"] => (z >= 1 ? "better" : z <= -1 ? "worse" : "typical");
 
-export function recoveryIndicator(history: RecoveryDay[], date: ISODate): RecoveryIndicator {
+export function recoveryIndicator(fullHistory: RecoveryDay[], date: ISODate): RecoveryIndicator {
+  // Everything below looks at most BASELINE_DAYS back: narrow once (O(n)), so
+  // per-day calls over long histories stay cheap.
+  const from = shiftDate(date, -BASELINE_DAYS);
+  const history = fullHistory.filter((d) => d.date >= from && d.date <= date);
   const byDate = new Map(history.map((d) => [d.date, d]));
   const today = byDate.get(date) ?? null;
   const prior = history.filter((d) => d.date < date && d.date >= shiftDate(date, -BASELINE_DAYS));

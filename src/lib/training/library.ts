@@ -225,20 +225,32 @@ const BY_ID = new Map(EXERCISE_LIBRARY.map((e) => [e.id, e]));
 export const exerciseById = (id: string) => BY_ID.get(id) ?? null;
 
 /** Match a free-text exercise name from a record to a library entry. */
+let NORMALIZED: { e: ExerciseGuide; names: string[] }[] | null = null;
+const MATCH_CACHE = new Map<string, ExerciseGuide | null>();
+const MATCH_CACHE_MAX = 2000;
+
 export function matchExercise(name: string): ExerciseGuide | null {
   const q = normalizeText(name);
   if (!q) return null;
+  // Pure function of the name over a static library: memoised (bounded), since
+  // analytics call it once per set.
+  const hit = MATCH_CACHE.get(q);
+  if (hit !== undefined) return hit;
+  NORMALIZED ??= EXERCISE_LIBRARY.map((e) => ({ e, names: [e.name, ...e.aliases].map(normalizeText) }));
   let best: { e: ExerciseGuide; d: number } | null = null;
-  for (const e of EXERCISE_LIBRARY) {
-    for (const n of [e.name, ...e.aliases]) {
-      const t = normalizeText(n);
-      if (t === q) return e;
+  let exact: ExerciseGuide | null = null;
+  outer: for (const { e, names } of NORMALIZED) {
+    for (const t of names) {
+      if (t === q) { exact = e; break outer; }
       const limit = q.length <= 6 ? 1 : 2;
       const d = editDistance(q, t, limit);
       if (d <= limit && (!best || d < best.d)) best = { e, d };
     }
   }
-  return best?.e ?? null;
+  const out = exact ?? best?.e ?? null;
+  if (MATCH_CACHE.size >= MATCH_CACHE_MAX) MATCH_CACHE.clear();
+  MATCH_CACHE.set(q, out);
+  return out;
 }
 
 /** Library entries usable with the given equipment (bodyweight always counts). */

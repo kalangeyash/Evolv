@@ -9,7 +9,7 @@ import { goalsForDate, targetMet } from "@/lib/analytics/goals";
 import { periodNutrition } from "@/lib/analytics/nutrition";
 import { weightTrend } from "@/lib/body/adaptive";
 import type { EngineInsight } from "@/lib/intelligence/engine";
-import { recoveryIndicator, type RecoveryDay } from "@/lib/recovery/recovery";
+import { BASELINE_DAYS, recoveryIndicator, type RecoveryDay } from "@/lib/recovery/recovery";
 import { summarizeNights } from "@/lib/recovery/sleep-insights";
 import { personalRecords } from "@/lib/training/analytics";
 import { daysBetween, fromISODate, shiftDate } from "@/lib/utils/dates";
@@ -146,12 +146,14 @@ export function periodReview(d: CoachData, start: ISODate, end: ISODate, kind: P
   const steps = d.activity.filter((a) => inR(a.date) && a.steps !== null);
   const sessions = d.sessions.filter((s) => inR(s.date));
   const planned = d.plan?.length ? Array.from({ length: days }, (_, i) => fromISODate(shiftDate(start, i)).getDay()).filter((w) => d.plan!.some((pl) => pl.weekday === w)).length : null;
-  const names = [...new Set(d.exercises.filter((e) => sessions.some((s) => s.id === e.sessionId)).map((e) => e.name))];
+  const sessionIds = new Set(sessions.map((s) => s.id));
+  const names = [...new Set(d.exercises.filter((e) => sessionIds.has(e.sessionId)).map((e) => e.name))];
   const prs = names.flatMap((n) => personalRecords(n, d.sessions.filter((s) => s.date <= endC), d.exercises, d.sets).filter((r) => r.kind === "e1rm" && r.previous !== null && inR(r.date)).map((r) => `${n}: e1RM ${r.value} kg (from ${r.previous})`));
   const tr = weightTrend(d.weights, start, endC);
   const nights = d.sleep.filter((s) => inR(s.date));
   const ss = nights.length ? summarizeNights(nights) : null;
-  const recDays = d.recovery?.length ? Array.from({ length: days }, (_, i) => recoveryIndicator(d.recovery!, shiftDate(start, i))).filter((r) => r.score !== null) : [];
+  const recWindow = d.recovery?.filter((r) => r.date >= shiftDate(start, -BASELINE_DAYS) && r.date <= endC) ?? [];
+  const recDays = recWindow.length ? Array.from({ length: days }, (_, i) => recoveryIndicator(recWindow, shiftDate(start, i))).filter((r) => r.score !== null) : [];
 
   // Previous period of the same length, for comparison.
   const ps = shiftDate(start, -days);

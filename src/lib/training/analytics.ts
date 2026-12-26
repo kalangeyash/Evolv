@@ -78,12 +78,19 @@ export function personalRecords(name: string, sessions: WorkoutSession[], exerci
   const key = (n: string) => matchExercise(n)?.id ?? n.trim().toLowerCase();
   const ids = new Set(exercises.filter((e) => key(e.name) === target).map((e) => e.id));
   const ordered = [...sessions].sort(compareSessions);
+  const bySession = new Map<string, WorkoutSet[]>();
+  for (const s of sets) {
+    if (!ids.has(s.workoutExerciseId) || s.reps === null || s.reps <= 0) continue;
+    const xs = bySession.get(s.sessionId);
+    if (xs) xs.push(s);
+    else bySession.set(s.sessionId, [s]);
+  }
   let bestE: number | null = null;
   let bestW: number | null = null;
   const bestRepsAt = new Map<number, number>();
   const out: PersonalRecord[] = [];
   for (const sess of ordered) {
-    const ss = sets.filter((s) => s.sessionId === sess.id && ids.has(s.workoutExerciseId) && s.reps !== null && s.reps > 0);
+    const ss = bySession.get(sess.id) ?? [];
     let sE: number | null = null;
     let sW: number | null = null;
     for (const s of ss) {
