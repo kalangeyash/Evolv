@@ -103,3 +103,28 @@ describe("offline outbox", () => {
     expect(backoff(50)).toBe(5 * 60_000);
   });
 });
+
+describe("Tx offline sink", () => {
+  it("queues a batch while offline (same request id), never queues restores, and fails without a sink", async () => {
+    const { Tx, setOfflineSink } = await import("@/lib/cloud/tx");
+    const online = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine")!;
+    Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+    try {
+      const queued: QueuedBatch[] = [];
+      setOfflineSink(async (b) => { queued.push(b); });
+      const tx = new Tx().update("habitLogs", "h1", { done: true });
+      const id = tx.snapshot().requestId;
+      expect(await tx.commit()).toEqual([]);
+      expect(queued.map((b) => b.requestId)).toEqual([id]);
+      expect(queued[0].tables).toEqual(["habitLogs"]);
+      await expect(new Tx().update("habitLogs", "h1", { done: true }).commit({ preserveTimestamps: true })).rejects.toBeInstanceOf(OfflineError);
+      expect(queued).toHaveLength(1);
+      setOfflineSink(null);
+      await expect(new Tx().update("habitLogs", "h1", { done: true }).commit()).rejects.toBeInstanceOf(OfflineError);
+    } finally {
+      setOfflineSink(null);
+      Object.defineProperty(navigator, "onLine", online);
+      delete (navigator as unknown as Record<string, unknown>).onLine;
+    }
+  });
+});

@@ -157,6 +157,8 @@ test("theme choice persists and Settings explains installation", async ({ page }
   await page.goto("settings/");
   await page.getByRole("radio", { name: "Light" }).click();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
+  // The choice is saved to the account; wait until the save is reflected before reloading.
+  await expect(page.getByRole("radio", { name: "Light" })).toHaveAttribute("aria-checked", "true");
   await page.reload();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await expect(page.getByRole("heading", { name: "Install on this device" })).toBeVisible();

@@ -178,3 +178,24 @@ test("account deletion needs the phrase, then removes the account", async ({ pag
   await signIn(page, user);
   await expect(page.getByText("That email and password do not match.")).toBeVisible();
 });
+
+test("offline saving: a check-in made without a connection syncs when it returns", async ({ page, context }) => {
+  await page.goto("habits/");
+  await page.getByLabel("New habit").fill("Stretch");
+  await page.getByRole("button", { name: "Add habit" }).click();
+  await expect(page.getByText("Habit added.")).toBeVisible();
+
+  await page.goto("settings/");
+  await page.getByLabel("Keep changes on this device while offline").check();
+  await page.goto("habits/");
+  await expect(page.getByRole("button", { name: "Mark done" })).toBeVisible();
+
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Mark done" }).click();
+  await expect(page.getByText("1 change waiting to sync")).toBeVisible();
+
+  await context.setOffline(false);
+  await expect(page.getByText("1 change waiting to sync")).toBeHidden({ timeout: 15_000 });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Done" })).toHaveAttribute("aria-pressed", "true");
+});

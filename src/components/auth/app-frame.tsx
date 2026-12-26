@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { OfflineSync } from "@/components/v3/offline-sync";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { CloudUpload, FileUp, Sparkles } from "lucide-react";
@@ -55,6 +56,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   return (
     <>
       <SyncManager userId={user.id} />
+      <OfflineSync key={user.id} userId={user.id} />
       <AccountGate>
         <ThemeSync />
         <BackupNotifier />

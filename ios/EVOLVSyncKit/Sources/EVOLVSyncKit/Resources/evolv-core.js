@@ -3819,6 +3819,7 @@ async getSession() {
 	function isOffline() {
 		return typeof navigator !== "undefined" && navigator.onLine === false;
 	}
+	var offlineSink = null;
 	var Tx = class {
 		constructor() {
 			this.ops = [];
@@ -3891,6 +3892,11 @@ async getSession() {
 		get size() {
 			return this.ops.length;
 		}
+		/** Queued for later: no rows are reported as affected yet. */
+		async queue(sink) {
+			await sink(this.snapshot());
+			return [];
+		}
 		/** A serialisable copy for the offline outbox; replaying it keeps the same request id. */
 		snapshot() {
 			return {
@@ -3901,7 +3907,11 @@ async getSession() {
 		}
 		async commit(opts = {}) {
 			if (!this.ops.length) return [];
-			if (isOffline()) throw new OfflineError();
+			const queue = !opts.preserveTimestamps ? offlineSink : null;
+			if (isOffline()) {
+				if (queue) return this.queue(queue);
+				throw new OfflineError();
+			}
 			const retries = opts.retries ?? 3;
 			const args = {
 				ops: this.ops,
@@ -3917,10 +3927,17 @@ async getSession() {
 				return data ?? [];
 			} catch (err) {
 				const raw = err instanceof TypeError ? toCloudError({ message: err.message }) : err;
-				if (!isNetworkError(raw) || attempt >= retries) throw raw;
+				if (!isNetworkError(raw)) throw raw;
+				if (attempt >= retries) {
+					if (queue) return this.queue(queue);
+					throw raw;
+				}
 				attempt++;
 				await sleep(400 * 3 ** (attempt - 1));
-				if (isOffline()) throw new OfflineError();
+				if (isOffline()) {
+					if (queue) return this.queue(queue);
+					throw new OfflineError();
+				}
 			}
 		}
 	};

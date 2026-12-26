@@ -18,6 +18,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils/cn";
 import { InstallGuide } from "@/components/install-guide";
 import { isIOS, isStandalone, notificationsSupported } from "@/lib/utils/platform";
+import { OfflineSettingsCard } from "@/components/v3/offline-sync";
 
 export function SettingsView() {
   const settings = useSettings();
@@ -129,6 +130,7 @@ export function SettingsView() {
           </CardBody>
         </Card>
         <CloudCard />
+        <OfflineSettingsCard />
       </div>
     </div>
   );
