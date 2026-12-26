@@ -83,7 +83,7 @@ The cascade fires the statement-level `bump_sync_state` trigger for the user bei
 | `CLOUD_SCHEMA_VERSION` | 2 | 3 |
 | Backup `formatVersion` | 2 | 3 (adds the 10 tables) |
 | Restoring a format 1 or 2 backup into V3 | — | Supported; V3 tables start empty. Covered by `v3-schema.cloud.test.ts`. |
-| V2 web client against the V3 schema | — | Works: new columns have defaults or are nullable, and the V2 allowlist is a subset. |
+| V2 web client against the V3 schema | — | Expected to work, because new columns have defaults or are nullable and the V2 allowlist is a subset. Checked by reading the code, not by running the V2 build. |
 
 ## Verification
 
@@ -94,5 +94,6 @@ The cascade fires the statement-level `bump_sync_state` trigger for the user bei
   - a V3 round trip
   - restoring a V2-format backup
   - account deletion
-- A fresh apply of every migration on an empty database: see [FINAL_AUDIT.md](FINAL_AUDIT.md) (verified on a separate, throwaway local stack).
+- **Fresh apply.** All 4 migrations were applied to an empty database on a separate, throwaway local stack. `pnpm test:cloud` then passed against it as well (253 passed, 1 skipped). CI repeats this on every pull request.
+- **Upgrade.** The V3 migration was also applied on top of a local database that already held V2 data.
 - Production was **not** migrated. Apply with `supabase db push` after review ([DEPLOYMENT.md](DEPLOYMENT.md)).

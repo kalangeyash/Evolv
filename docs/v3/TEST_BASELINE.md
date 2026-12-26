@@ -23,3 +23,16 @@ From TESTING.md (2026-11-30): cloud 186 passed / 1 skipped; e2e 52 passed / 4 sk
 ## Reproduction tests added before fixes
 
 `src/lib/analytics/v3-regressions.test.ts`, run against the unmodified V2 code: **19 failed, 7 passed** (26). Each failure matched the defect described in REPOSITORY_AUDIT.md. The 7 that passed were boundary cases that V2 already handled (for example, values clearly outside the band).
+
+## Final results on the V3 branch (for comparison)
+
+Docker was started later in the session, so the cloud and e2e suites that were blocked at baseline have now run.
+
+| Check | Baseline (`3388480`) | V3 (`HEAD`) |
+|---|---|---|
+| Unit + component | 187 passed, 8 skipped | 385 passed, 9 skipped |
+| Cloud | not run | 253 passed, 1 skipped (upgrade path, and a fresh stack) |
+| e2e | not run | 223 passed, 9 skipped by design (8 projects) |
+| Swift checks | 45/45 | 45/45 |
+| iOS core bundle | current | current (rebuilt) |
+| `out/_next/static` | 2.9 MB | 3.8 MB |

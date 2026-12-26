@@ -2,7 +2,14 @@
 
 Branch: `feature/v3-platform-evolution`. Statuses: NOT STARTED · INVESTIGATING · IN PROGRESS · IMPLEMENTED (code + unit tests, not verified end-to-end) · VERIFIED (verified by the stated check) · BLOCKED · DEFERRED.
 
-"Verified" names the check. Unit-level verification of pure logic is stated as such. Cloud, e2e and device verification are listed separately, because they could not be run in this environment (see TEST_BASELINE.md).
+"Verified" names the check:
+
+- **unit**: Vitest, pure logic
+- **cloud**: Vitest against the local Supabase stack
+- **e2e**: Playwright on the production build, 8 browser and device projects (emulated)
+- **route**: the screen renders without errors or horizontal overflow on all 8 projects
+
+Docker became available partway through the session, so cloud and e2e checks were run after the Phase 1 commits. **No physical device was tested.**
 
 ## Phase 0 — Investigation and baseline
 
@@ -24,10 +31,10 @@ Branch: `feature/v3-platform-evolution`. Statuses: NOT STARTED · INVESTIGATING 
 | BUG-005 | VERIFIED (unit) | `v3-regressions.test.ts` | `analytics/workouts.ts` |
 | BUG-006 | VERIFIED (unit) | `v3-regressions.test.ts` (`sessionProgression`) | `analytics/workouts.ts` |
 | BUG-007 | VERIFIED (unit) | `v3-regressions.test.ts` (fiber streak, strength) | `analytics/insights.ts` (`clipToToday`) |
-| BUG-008 | IMPLEMENTED: unit VERIFIED; race test written, cloud run **BLOCKED** (no Docker) | `import-ids.test.ts` (8); `persist.cloud.test.ts` race test | `import/persist.ts`, `utils/ids.ts`, `cloud/session.ts`, import view |
+| BUG-008 | VERIFIED (unit + cloud) | `import-ids.test.ts` (8); `persist.cloud.test.ts` race test | `import/persist.ts`, `utils/ids.ts`, `cloud/session.ts`, import view |
 | BUG-009 | VERIFIED (unit, device TZ = Asia/Kolkata and America/New_York) | `utils/dates.test.ts` (9) | `utils/dates.ts`, `auth/app-frame.tsx` |
-| BUG-010 | INVESTIGATED: no defect in code; cloud verification **BLOCKED** | existing `sync.cloud.test.ts` | — |
-| BUG-011 | VERIFIED (unit + Swift core checks) | `core.bundle.test.ts`, `CoreChecks.swift`, `persist.cloud.test.ts` (cloud blocked) | `db/seed.ts`, goals view, `MoreViews.swift` |
+| BUG-010 | VERIFIED (cloud): no defect found | `sync.cloud.test.ts`, `security.cloud.test.ts` | — |
+| BUG-011 | VERIFIED (unit + Swift core checks) | `core.bundle.test.ts`, `CoreChecks.swift`, `persist.cloud.test.ts` (cloud) | `db/seed.ts`, goals view, `MoreViews.swift` |
 | BUG-012 | VERIFIED (unit) | `json.test.ts` (New York sleep, unknown zone) | `parser/json.ts`, `utils/dates.ts` |
 | BUG-013 | VERIFIED (unit) | covered by BUG-002 tests | `analytics/insights.ts` (`targetLabel`) |
 
@@ -35,47 +42,50 @@ Phase 1 checks: `pnpm typecheck` clean · `pnpm lint` clean · `pnpm test` 232 p
 
 ## Phases 2–20
 
-| ID | Requirement | Status |
-|---|---|---|
-| P2-01 | Extended fitness profile (equipment, availability, schedule, diet type, exclusions, budget, meals, units, limitations) | NOT STARTED |
-| P2-02 | Multiple fitness goals with lifecycle and history | NOT STARTED |
-| P3-01 | Reference food database (sourced) | NOT STARTED |
-| P3-02 | User foods, aliases, portions with source and uncertainty | NOT STARTED |
-| P3-03 | Fuzzy search, typo tolerance, multilingual aliases | NOT STARTED |
-| P3-04 | Recipe builder with yield and versioning | NOT STARTED |
-| P3-05 | Extended nutrient tracking with coverage | NOT STARTED |
-| P3-06 | Smart logging (recent, favourites, repeat yesterday, copy meal, templates) | NOT STARTED |
-| P3-07 | Deterministic natural-language food parser with review | NOT STARTED |
-| P3-08 | Constraint-based meal optimizer | NOT STARTED |
-| P3-09 | Barcode scanning and label OCR | NOT STARTED |
-| P4-01 | BMR, maintenance (formula, user, observed) | NOT STARTED |
-| P4-02 | EWMA and robust trend, periods 7 d to 1 year and custom | NOT STARTED |
-| P4-03 | Adaptive maintenance with confidence and confirmation | NOT STARTED |
-| P4-04 | Plateau detection | NOT STARTED |
-| P4-05 | Extended body measurements, left / right, custom | NOT STARTED |
-| P4-06 | Local-only progress photos | NOT STARTED |
-| P4-07 | Goal forecasting with ranges | NOT STARTED |
-| P5-01 | Exercise library with guidance | NOT STARTED |
-| P5-02 | Workout planner | NOT STARTED |
-| P5-03 | Live workout mode | NOT STARTED |
-| P5-04 | Progressive overload engine | NOT STARTED |
-| P5-05 | Training analytics (volume, balance, deload, planned vs done) | NOT STARTED |
-| P6-01 | Apple Health audit and extension | NOT STARTED |
-| P6-02 | Recovery indicator | NOT STARTED |
-| P6-03 | Sleep intelligence | NOT STARTED |
-| P7-01 | Intelligence engine with feedback | NOT STARTED |
-| P8-01 | Pattern discovery | NOT STARTED |
-| P9-01 | Fitness simulator | NOT STARTED |
-| P10-01 | Deterministic assistant | NOT STARTED |
-| P11-01 | Today, morning / evening summaries | NOT STARTED |
-| P11-02 | Weekly, monthly, yearly reviews | NOT STARTED |
-| P12-01 | Habits, streaks, rest days | NOT STARTED |
-| P12-02 | Challenges, step calculator | NOT STARTED |
-| P13-01 | Offline outbox and cache | NOT STARTED |
-| P14-01 | Navigation and UI | NOT STARTED |
-| P15-01 | Reports and backups | NOT STARTED |
-| P16-01 | Database migration for V3 | NOT STARTED |
-| P17-01 | Privacy and security review, account deletion | NOT STARTED |
-| P18-01 | Performance measurement | NOT STARTED |
-| P19-01 | Regression testing | NOT STARTED |
-| P20-01 | Documentation and final audit | NOT STARTED |
+Commits: 1f94eef (P2/P4 domain) · ea51c55 (P3 domain) · 93c550e (P5) · 4452e60 (P6) · e7c2fce (P8) · d86e07f (P9) · f53dce4 (P7) · 54f1d7c (P10) · 19fd8ff (P11/P12) · 3a6c7cd, 2387f4b (P13) · a59c4ad (P16) · 58b58b7, 51ac6b2 (P14 screens) · 50f6e2f (P15) · 3e313ab (P18) · dd4af5d (P19) · 699d682 (UI completion: body, trainer progress, quick log; small viewports).
+
+| ID | Requirement | Status | Evidence and commit | Limitations |
+|---|---|---|---|---|
+| P2-01 | Extended fitness profile: experience, training years, occupation activity, wake and bed time, workout days, session minutes, equipment, diet type, exclusions, cuisines, daily food budget, meals per day, limitations, units | VERIFIED (unit + e2e) | `profile/profile.ts`, `fitness-profile-card.tsx`; e2e "training and food preferences save and reload" · 1f94eef, 51ac6b2 | Budget is stored but not yet used by the optimizer (it has no price data) |
+| P2-02 | Multiple fitness goals: primary and secondary, start date, revisions, pause, resume, complete, history | VERIFIED (unit + cloud + e2e) | append-only trigger (cloud); e2e "fitness goals keep their history" · 1f94eef, a59c4ad, 51ac6b2 | — |
+| P3-01 | Reference food database (licensed) | VERIFIED (unit) | 98 USDA SR Legacy foods and 276 portions (CC0), generated by script · ea51c55 | Many Indian dishes are absent from the source; users add them as recipes or labels (NUTRITION_ENGINE.md) |
+| P3-02 | User foods, aliases, portions with source and uncertainty | VERIFIED (unit + route) | `food_library` columns, `units.ts` · ea51c55, a59c4ad, 58b58b7 | — |
+| P3-03 | Fuzzy search, typos, English, Hindi and Marathi aliases | VERIFIED (unit) | `search.ts` · ea51c55 | Aliases use Latin script only |
+| P3-04 | Recipe builder with yield and immutable versions | VERIFIED (unit + cloud) | `recipe.ts`; `recipe_version_immutable` · ea51c55, a59c4ad, 58b58b7 | No e2e for the recipe screen |
+| P3-05 | Extended nutrients with coverage | IMPLEMENTED (unit) | 18 nutrients; null = unknown · ea51c55 | Journal analytics still use the V2 five nutrients; micronutrients appear on Foods screens only |
+| P3-06 | Smart logging: recent, repeat yesterday, copy meal, templates, quick add | VERIFIED (e2e) | Quick log tab; e2e "quick log…" · 699d682 | No explicit favourites (recent meals and templates cover the need) |
+| P3-07 | Natural-language parser with review | VERIFIED (unit + e2e) | e2e "type a meal, review it, save" and "unknown quantity cannot be saved" · ea51c55, 58b58b7 | — |
+| P3-08 | Constraint-based meal optimizer | VERIFIED (unit + route) | `optimizer.ts` · ea51c55, 58b58b7 | — |
+| P3-09 | Barcode scanning and label OCR | **DEFERRED** | — | Needs a camera pipeline and (for OCR) on-device Vision; not started |
+| P4-01 | BMR (Mifflin–St Jeor, Katch–McArdle), user and observed maintenance | VERIFIED (unit + e2e) | `adaptive.ts`; BodyTrendCard · 1f94eef, 699d682 | — |
+| P4-02 | EWMA and robust trend, periods | VERIFIED (unit + e2e) | windows of 28, 90, 180 and 365 days on Body; V2 period selectors remain elsewhere · 1f94eef, 699d682 | No custom date range on the trend card |
+| P4-03 | Adaptive maintenance with confidence and confirmation | VERIFIED (unit + e2e) | MaintenanceCard; e2e "maintenance is never changed without confirmation" · 1f94eef, 51ac6b2 | — |
+| P4-04 | Plateau detection | VERIFIED (unit + e2e) | `detectPlateau`; BodyTrendCard · 699d682 | — |
+| P4-05 | Extended measurements, left and right, custom | VERIFIED (unit + e2e) | e2e "body: left/right measurements and the trend card" · a59c4ad, 699d682 | The `custom` jsonb column exists, but there is no UI for custom measurement names yet |
+| P4-06 | Local-only progress photos | **DEFERRED** | — | Not started |
+| P4-07 | Goal forecasting with ranges | VERIFIED (unit + e2e) | `forecastWeight`; BodyTrendCard chart and table · 699d682 | — |
+| P5-01 | Exercise library with guidance | VERIFIED (unit + route) | 55 exercises · 93c550e, 58b58b7 | No illustrations |
+| P5-02 | Workout planner | VERIFIED (unit + route) | `planner.ts`; `workout_plans` · 93c550e, 58b58b7 | — |
+| P5-03 | Live workout: auto-save, crash recovery, rest timer | VERIFIED (unit + e2e) | e2e "a live workout survives a reload" · 93c550e, 58b58b7 | — |
+| P5-04 | Progressive overload engine | VERIFIED (unit) | every branch tested · 93c550e | — |
+| P5-05 | Training analytics | VERIFIED (unit + e2e) | Progress tab; e2e "trainer progress shows records" · 93c550e, 699d682 | — |
+| P6-01 | Apple Health audit and extension | VERIFIED (audit, cloud, Swift checks); extension **DEFERRED** | APPLE_HEALTH.md | No new HealthKit types; no device test |
+| P6-02 | Recovery indicator | VERIFIED (unit + route) | 4452e60, 58b58b7 | Not a medical measurement |
+| P6-03 | Sleep intelligence | VERIFIED (unit + route) | 4452e60 | — |
+| P7-01 | Intelligence engine with feedback | VERIFIED (unit + route) | `engine.ts`, `insight_feedback` · f53dce4, 58b58b7 | — |
+| P8-01 | Pattern discovery | VERIFIED (unit + route) | 6 hypotheses, BH · e7c2fce | "Meal timing vs logging consistency" not implemented |
+| P9-01 | Fitness simulator | VERIFIED (unit + e2e) | e2e "the simulator never changes real goals" · d86e07f, 58b58b7 | — |
+| P10-01 | Deterministic assistant | VERIFIED (unit + e2e) | 14 intents; e2e "the assistant answers… asks when unsure" · 54f1d7c, 58b58b7 | No optional local LLM (evaluated, not adopted) |
+| P11-01 | Today, morning and evening summaries | VERIFIED (unit + route) | 19fd8ff, 58b58b7 | — |
+| P11-02 | Weekly, monthly and yearly reviews | VERIFIED (unit + route) | 19fd8ff | — |
+| P12-01 | Habits, streaks, rest days | VERIFIED (unit + e2e) | e2e "habits: add, check in, rest day" · 19fd8ff, 58b58b7 | No push reminders (static site) |
+| P12-02 | Challenges, step calculator | VERIFIED (unit + route) | 19fd8ff | — |
+| P13-01 | Offline outbox, account-partitioned | VERIFIED (unit + e2e) | e2e "offline saving…" · 3a6c7cd, 2387f4b | No full offline replica; the iPhone app has no outbox |
+| P14-01 | Navigation and screens, no overflow, functional controls | VERIFIED (e2e on 8 projects) | 58b58b7, 51ac6b2, 699d682 | Navigation groups differ from the spec's flat list of 13 (progressive disclosure); no manual screen-reader audit |
+| P15-01 | Reports and backups, restore preview | VERIFIED (cloud + e2e) | 50f6e2f | V3 report types (training, sleep, transformation) and native PDF not added; print-to-PDF of the V2 weekly and monthly reports |
+| P16-01 | Database migration for V3 | VERIFIED (cloud) | a59c4ad; `v3-schema.cloud.test.ts` | Production not migrated |
+| P17-01 | Privacy and security review, account deletion, local cleanup | VERIFIED (cloud + e2e) | 51ac6b2, 2387f4b; PRIVACY_AND_SECURITY.md | No formal compliance assessment |
+| P18-01 | Performance measurement, 30 days to 10 years | VERIFIED (perf suite) | 3e313ab; PERFORMANCE.md | No browser rendering or memory profiles |
+| P19-01 | Regression testing on 8 browser projects | VERIFIED | dd4af5d, 699d682; TESTING.md | Emulated devices only |
+| P20-01 | Documentation and final audit | VERIFIED | docs/v3/*, README | — |
+| P21-01 | iOS parity for the V3 screens | **DEFERRED** | — | The shared core contains the logic; no SwiftUI screens yet |

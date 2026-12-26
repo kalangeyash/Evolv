@@ -34,3 +34,24 @@ Legend: ✅ exists · ◐ partial · ✗ missing.
 | Reports | Weekly / monthly print, CSV, JSON backup + validated restore | ✅ | No restore preview, PDF only via print |
 | Privacy | RLS everywhere, no secrets, no trackers, account isolation | ✅ | No account deletion RPC |
 | iOS | Full SwiftUI app on the shared core, Apple Health sync | ✅ | Not yet built in Xcode or run on a device |
+
+## After V3 (branch `feature/v3-platform-evolution`)
+
+| Area | V3 | What changed (details and evidence in PROGRESS.md) |
+|---|---|---|
+| Profile | ✅ | Structured fitness profile: equipment, schedule, diet type, exclusions, cuisines, budget, meals, units, limitations |
+| Goals | ✅ | Multiple fitness goals with append-only revision history, pause, resume and complete; nutrition targets still versioned per date |
+| Nutrition | ◐ | USDA reference foods, labels, versioned recipes, fuzzy multilingual search, meal parser with review, optimizer, quick log and templates, 18 nutrients. **Missing:** barcode, OCR, explicit favourites |
+| Energy and body | ✅ | Robust trend, adaptive maintenance (confirm only), plateau, forecast ranges, BMR, left/right measurements. **Missing:** progress photos, custom measurement names in the UI |
+| Training | ✅ | Library with guidance, planner, live workout with crash recovery, double progression, progress analytics |
+| Recovery and sleep | ✅ | Personal-baseline recovery indicator, sleep consistency and naps |
+| Insights | ✅ | Engine with evidence, method, confidence, limitations, feedback |
+| Patterns | ✅ | Six pre-declared hypotheses with FDR control |
+| Simulator | ✅ | What-if with activity deltas and ranges; never writes records |
+| Assistant | ✅ | 14 intents, follow-ups, clarification; no LLM |
+| Coach | ✅ | Today, morning and evening summaries, weekly, monthly and yearly reviews |
+| Habits | ✅ | Habits with forgiving streaks, challenges, step calculator |
+| Offline | ◐ | Opt-in, account-partitioned write outbox; no full offline replica |
+| Reports | ◐ | Restore preview added; no new V3 report types |
+| Privacy | ✅ | Account deletion with export first; local cleanup on sign-out |
+| iOS | ◐ | Shared core updated; V3 screens are web-only |

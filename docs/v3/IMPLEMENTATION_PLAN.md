@@ -52,3 +52,5 @@
 | 16–20 | Architecture, security, performance, regression and documentation reviews, recorded in their docs |
 
 Detailed per-requirement tracking: [PROGRESS.md](PROGRESS.md).
+
+**Status:** phases 0–20 executed. For each item's status, see PROGRESS.md; for what was deferred, see FINAL_AUDIT.md §V.

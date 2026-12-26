@@ -33,9 +33,9 @@ Severity: **Critical**: data loss or cross-account exposure. **High**: wrong num
 | BUG-005 | Medium | Exercise "sessions" counts exercise blocks, not sessions | Reproduced → fixed |
 | BUG-006 | Medium | Morning and evening sessions merged into one progression point | Reproduced → fixed |
 | BUG-007 | Medium | Future-dated records leak into insights | Reproduced → fixed |
-| BUG-008 | Medium | Concurrent identical imports can both commit | Found by reading; fix verified at unit level; cloud race test **blocked** (no Docker) |
+| BUG-008 | Medium | Concurrent identical imports can both commit | Found by reading → fixed; verified by the cloud race test `persist.cloud.test.ts` ("two identical commits racing… save the day once") |
 | BUG-009 | Medium | "Today" is the browser's day, not the profile timezone's day | Reproduced → fixed |
-| BUG-010 | Low | Sync and account isolation | Investigated: no defect found in code; cloud verification **blocked** (no Docker) |
+| BUG-010 | Low | Sync and account isolation | Investigated: no defect found. Verified by `sync.cloud.test.ts` and `security.cloud.test.ts` against the local stack |
 | BUG-011 | Medium | New accounts inherit the owner's personal height and targets | Found by reading → fixed |
 | BUG-012 | Low | JSON sleep instants are only computed for Asia/Kolkata | Found by reading → fixed |
 | BUG-013 | Low | Insight text cites today's target as evidence for a 14-day window | Found by reading → fixed with BUG-002 |
@@ -80,7 +80,7 @@ Severity: **Critical**: data loss or cross-account exposure. **High**: wrong num
 - **Current behaviour:** two devices (or a double-submit after a lost response with a new request id) that commit the same report for a date both read "no active import" and both insert, because every id is random. `evolv_apply` skips only rows whose **id** already exists.
 - **Already correct (verified by reading and existing tests):** identical text is detected by content hash and differently formatted copies by fingerprint. JSON entry numbers update in place. User corrections are kept. Merge skips exact time + name + calories matches. Replace keeps manual records. A failed batch writes nothing.
 - **Fix:** an import's ids are now derived deterministically from (user, date, content hash, mode, ids of the imports already on that date) with RFC 4122 v5. Two commits of the same report against the same starting state produce the same ids, so the second one's inserts are skipped by the database and it is reported as already imported. Different reports, or the same report after the day changed, still get distinct ids. The user id is part of the name, so two accounts never compete for an id.
-- **Verification:** unit tests for id stability and separation. The two-client race needs the cloud suite: **blocked** in this environment (Docker not running).
+- **Verification:** unit tests for id stability and separation (`import-ids.test.ts`). The two-client race, `persist.cloud.test.ts` "two identical commits racing (two devices, or a repeated tap) save the day once (BUG-008)", passes against the local Supabase stack. In the first version of that test, the `activity_entries` per-day unique constraint aborted the second batch by accident and hid the duplicate. d2949ed changed it to a food-only report. It now fails on the V2 code (12 entries) and passes on V3 (6).
 
 ### BUG-009: date and timezone consistency
 - **Files:** `src/lib/utils/dates.ts` `todayISO`; all 22 call sites in views.
@@ -88,7 +88,7 @@ Severity: **Critical**: data loss or cross-account exposure. **High**: wrong num
 - **Fix:** `todayISO(tz?)` now uses `Intl` with the profile timezone. The app sets the profile timezone once (`setAppTimeZone`), and call sites keep their signature. DST, month, year and leap-day boundaries are tested in `dates.test.ts`. Days are calendar strings throughout, so DST cannot shift them.
 
 ### BUG-010: data synchronisation
-Investigated `auth-provider.tsx`, `sync-manager.tsx`, `tx.ts` and `errors.ts`. On sign-out or an account change, `qc.clear()` runs whenever the user id changes, and nothing health-related is in local storage (only the theme and sidebar state). Expired sessions surface as "sign in required" (also a Swift check). Retries use the same request id. Stale edits are rejected with `EV409`. Apple Health deletions are soft deletes and EVOLV records are never touched. **No defect found.** The two-client tests (`sync.cloud.test.ts`) could not be run here. V3's offline queue (Phase 13) must keep these guarantees: see OFFLINE_SYNC.md.
+Investigated `auth-provider.tsx`, `sync-manager.tsx`, `tx.ts` and `errors.ts`. On sign-out or an account change, `qc.clear()` runs whenever the user id changes, and nothing health-related is in local storage (only the theme and sidebar state). Expired sessions surface as "sign in required" (also a Swift check). Retries use the same request id. Stale edits are rejected with `EV409`. Apple Health deletions are soft deletes and EVOLV records are never touched. **No defect found.** The two-client tests (`sync.cloud.test.ts`, including "another account never receives this account's sync events") pass against the local stack. V3's offline queue (Phase 13) must keep these guarantees: see OFFLINE_SYNC.md.
 
 ### BUG-011: personal defaults for every account
 - **File:** `src/lib/db/seed.ts`.
@@ -115,5 +115,5 @@ Investigated `auth-provider.tsx`, `sync-manager.tsx`, `tx.ts` and `errors.ts`. O
 |---|---|
 | `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` | Run |
 | `pnpm build:ios-core --check`, `swift run evolv-sync-checks` | Run |
-| `pnpm test:cloud`, `pnpm test:e2e` | **Blocked:** Docker daemon not running, so the local Supabase stack is unavailable |
+| `pnpm test:cloud`, `pnpm test:e2e` | **Blocked at audit time:** the Docker daemon was not running. Docker was started later in the session; both suites have since run (see TESTING.md and FINAL_AUDIT.md) |
 | Xcode build, Simulator, physical iPhone | **Blocked:** only Command Line Tools installed, and no device |
