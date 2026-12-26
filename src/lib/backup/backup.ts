@@ -13,7 +13,7 @@
 import { z } from "zod";
 import { selectAll } from "@/lib/cloud/read";
 import { Tx } from "@/lib/cloud/tx";
-import { INSERT_ORDER, LEGACY_TABLE_NAMES, TABLES, TABLE_NAMES, type TableName } from "@/lib/cloud/tables";
+import { INSERT_ORDER, LEGACY_TABLE_NAMES, TABLES, TABLE_NAMES, V2_TABLE_NAMES, type TableName } from "@/lib/cloud/tables";
 import { buildFreshAccountTx } from "@/lib/account/bootstrap";
 import { buildPlan, type MigrationPlan } from "@/lib/migration/plan";
 import { currentUserId } from "@/lib/migration/migrate";
@@ -25,10 +25,13 @@ export { TABLE_NAMES };
 export type { TableName };
 
 export const BACKUP_FORMAT = "evolv-backup";
-/** 1 = v1 IndexedDB backups (13 tables). 2 = cloud backups (19 tables, owner id). */
-export const BACKUP_FORMAT_VERSION = 2;
+/**
+ * 1 = v1 IndexedDB backups (13 tables). 2 = cloud backups (19 tables, owner id).
+ * 3 = V3 (29 tables). Older formats restore with the newer tables empty.
+ */
+export const BACKUP_FORMAT_VERSION = 3;
 /** Version of the cloud database schema (supabase/migrations). */
-export const CLOUD_SCHEMA_VERSION = 2;
+export const CLOUD_SCHEMA_VERSION = 3;
 
 export interface BackupFile {
   format: typeof BACKUP_FORMAT;
@@ -115,6 +118,16 @@ const schemas: Record<TableName, z.ZodTypeAny> = {
   supplementEntries: z.looseObject({ ...base, date: isoDate, name: z.string().min(1) }),
   foodLibrary: z.looseObject({ ...base, name: z.string().min(1) }),
   dailyNotes: z.looseObject({ ...base, date: isoDate, note: z.string() }),
+  fitnessGoals: z.looseObject({ ...base, type: z.string(), startDate: isoDate, revisions: z.array(z.looseObject({ effectiveFrom: isoDate, status: z.string(), title: z.string() })).min(1) }),
+  recipes: z.looseObject({ ...base, name: z.string().min(1), currentVersion: z.number().int().positive() }),
+  recipeVersions: z.looseObject({ ...base, recipeId: z.string().min(1), version: z.number().int().positive(), data: z.looseObject({ ingredients: z.array(z.unknown()) }) }),
+  mealTemplates: z.looseObject({ ...base, name: z.string().min(1), items: z.array(z.unknown()).min(1) }),
+  habits: z.looseObject({ ...base, name: z.string().min(1), schedule: z.looseObject({ kind: z.enum(["daily", "weekdays", "weekly"]) }), startDate: isoDate }),
+  habitLogs: z.looseObject({ ...base, habitId: z.string().min(1), date: isoDate }),
+  challenges: z.looseObject({ ...base, name: z.string().min(1), startDate: isoDate, endDate: isoDate, target: z.number().positive() }),
+  insightFeedback: z.looseObject({ ...base, insightKey: z.string().min(1), kind: z.enum(["dismissed", "snoozed", "helpful", "irrelevant"]) }),
+  simulationScenarios: z.looseObject({ ...base, name: z.string().min(1), inputs: z.looseObject({}) }),
+  workoutPlans: z.looseObject({ ...base, name: z.string().min(1), days: z.array(z.unknown()).min(1) }),
 };
 
 export interface BackupValidation {
@@ -159,7 +172,7 @@ export function validateBackupText(text: string): BackupValidation {
   if (b.formatVersion >= 2 && b.schemaVersion > CLOUD_SCHEMA_VERSION) {
     errors.push(`This backup uses database schema ${b.schemaVersion}, newer than this app (${CLOUD_SCHEMA_VERSION}).`);
   }
-  const required = b.formatVersion >= 2 ? TABLE_NAMES : LEGACY_TABLE_NAMES;
+  const required = b.formatVersion >= 3 ? TABLE_NAMES : b.formatVersion === 2 ? V2_TABLE_NAMES : LEGACY_TABLE_NAMES;
   for (const t of TABLE_NAMES) {
     const rows = b.data[t];
     if (rows === undefined) {

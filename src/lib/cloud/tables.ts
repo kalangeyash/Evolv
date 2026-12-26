@@ -25,11 +25,24 @@ export const TABLE_NAMES = [
   "supplementEntries",
   "foodLibrary",
   "dailyNotes",
+  // V3 (supabase/migrations/20261226000000_v3_platform.sql)
+  "fitnessGoals",
+  "recipes",
+  "recipeVersions",
+  "mealTemplates",
+  "habits",
+  "habitLogs",
+  "challenges",
+  "insightFeedback",
+  "simulationScenarios",
+  "workoutPlans",
 ] as const;
 export type TableName = (typeof TABLE_NAMES)[number];
 
 /** The 13 tables that existed in v1 (IndexedDB) and in v1 backups. */
 export const LEGACY_TABLE_NAMES = TABLE_NAMES.slice(0, 13) as readonly TableName[];
+/** The 19 tables of the V2 cloud schema (format-2 backups). */
+export const V2_TABLE_NAMES = TABLE_NAMES.slice(0, 19) as readonly TableName[];
 
 export type ColKind = "text" | "num" | "int" | "bool" | "date" | "ts" | "json" | "arr";
 
@@ -67,7 +80,7 @@ export const TABLES: Record<TableName, TableSpec> = {
     name: "userProfiles",
     sql: "profiles",
     singleton: true,
-    defaults: { primaryGoal: "Body recomposition", timezone: "Asia/Kolkata", currency: "INR" },
+    defaults: { primaryGoal: "", timezone: "Asia/Kolkata", currency: "INR", fitness: {} },
     cols: [
       c("displayName", "text"),
       c("dateOfBirth", "date"),
@@ -88,6 +101,7 @@ export const TABLES: Record<TableName, TableSpec> = {
       c("workoutPreferences", "text"),
       c("targetTimeline", "text"),
       c("maintenanceCaloriesOverride", "num"),
+      c("fitness", "json"),
     ],
   },
   applicationSettings: {
@@ -252,6 +266,8 @@ export const TABLES: Record<TableName, TableSpec> = {
       c("muscleGroup", "text"),
       c("order", "int", "sort_order"),
       c("notes", "text"),
+      c("supersetGroup", "text"),
+      c("discomfort", "bool"),
     ],
   },
   workoutSets: {
@@ -266,7 +282,12 @@ export const TABLES: Record<TableName, TableSpec> = {
       c("weightKg", "num"),
       c("restSec", "num"),
       c("notes", "text"),
+      c("kind", "text", "set_kind"),
+      c("rpe", "num"),
+      c("rir", "num"),
+      c("durationSec", "num"),
     ],
+    defaults: { kind: "working" },
   },
   weightEntries: {
     name: "weightEntries",
@@ -289,7 +310,17 @@ export const TABLES: Record<TableName, TableSpec> = {
       c("bodyFatPct", "num"),
       SOURCE,
       c("note", "text"),
+      c("neckCm", "num"),
+      c("shouldersCm", "num"),
+      c("armLeftCm", "num"),
+      c("armRightCm", "num"),
+      c("thighLeftCm", "num"),
+      c("thighRightCm", "num"),
+      c("calfLeftCm", "num"),
+      c("calfRightCm", "num"),
+      c("custom", "json"),
     ],
+    defaults: { custom: {} },
   },
   hydrationEntries: {
     name: "hydrationEntries",
@@ -320,7 +351,22 @@ export const TABLES: Record<TableName, TableSpec> = {
     name: "foodLibrary",
     sql: "food_library",
     naturalKey: { keys: ["name", "brand"], ci: true },
-    cols: [c("name", "text"), c("brand", "text"), c("serving", "text"), ...nutrients(), c("notes", "text")],
+    defaults: { aliases: [], portions: [], foodSource: "user" },
+    cols: [
+      c("name", "text"),
+      c("brand", "text"),
+      c("serving", "text"),
+      ...nutrients(),
+      c("notes", "text"),
+      c("category", "text"),
+      c("aliases", "arr"),
+      c("per100g", "json", "per100g"),
+      c("portions", "json"),
+      c("densityGPerMl", "num", "density_g_per_ml"),
+      c("foodSource", "text"),
+      c("sourceRef", "text"),
+      c("diet", "json"),
+    ],
   },
   dailyNotes: {
     name: "dailyNotes",
@@ -328,6 +374,66 @@ export const TABLES: Record<TableName, TableSpec> = {
     naturalKey: { keys: ["date"] },
     dateCol: "date",
     cols: [c("date", "date"), c("note", "text")],
+  },
+  fitnessGoals: {
+    name: "fitnessGoals",
+    sql: "fitness_goals",
+    cols: [c("type", "text"), c("startDate", "date"), c("revisions", "json")],
+  },
+  recipes: {
+    name: "recipes",
+    sql: "recipes",
+    cols: [c("name", "text"), c("currentVersion", "int"), c("archived", "bool"), c("timesPrepared", "int")],
+    defaults: { currentVersion: 1, archived: false, timesPrepared: 0 },
+  },
+  recipeVersions: {
+    name: "recipeVersions",
+    sql: "recipe_versions",
+    refs: { recipeId: "recipes" },
+    naturalKey: { keys: ["recipeId", "version"] },
+    cols: [c("recipeId", "text"), c("version", "int"), c("data", "json")],
+  },
+  mealTemplates: {
+    name: "mealTemplates",
+    sql: "meal_templates",
+    cols: [c("name", "text"), c("mealCategory", "text"), c("items", "json")],
+  },
+  habits: {
+    name: "habits",
+    sql: "habits",
+    cols: [c("name", "text"), c("schedule", "json"), c("target", "json"), c("startDate", "date"), c("archivedAt", "date"), c("order", "int", "sort_order")],
+    defaults: { order: 0 },
+  },
+  habitLogs: {
+    name: "habitLogs",
+    sql: "habit_logs",
+    dateCol: "date",
+    refs: { habitId: "habits" },
+    naturalKey: { keys: ["habitId", "date"] },
+    cols: [c("habitId", "text"), c("date", "date"), c("done", "bool"), c("rest", "bool"), c("value", "num")],
+  },
+  challenges: {
+    name: "challenges",
+    sql: "challenges",
+    dateCol: "start_date",
+    cols: [c("kind", "text"), c("name", "text"), c("startDate", "date"), c("endDate", "date"), c("target", "num"), c("unit", "text"), c("competitors", "json"), c("notes", "text")],
+    defaults: { competitors: [] },
+  },
+  insightFeedback: {
+    name: "insightFeedback",
+    sql: "insight_feedback",
+    cols: [c("insightKey", "text"), c("fingerprint", "text"), c("kind", "text"), c("until", "date")],
+  },
+  simulationScenarios: {
+    name: "simulationScenarios",
+    sql: "simulation_scenarios",
+    cols: [c("name", "text"), c("inputs", "json")],
+  },
+  workoutPlans: {
+    name: "workoutPlans",
+    sql: "workout_plans",
+    cols: [c("name", "text"), c("split", "text"), c("active", "bool"), c("days", "json"), c("inputs", "json")],
+    defaults: { active: false, inputs: {} },
   },
 };
 
@@ -352,6 +458,16 @@ export const INSERT_ORDER: TableName[] = [
   "supplementEntries",
   "foodLibrary",
   "dailyNotes",
+  "fitnessGoals",
+  "recipes",
+  "recipeVersions",
+  "mealTemplates",
+  "habits",
+  "habitLogs",
+  "challenges",
+  "insightFeedback",
+  "simulationScenarios",
+  "workoutPlans",
 ];
 
 /**

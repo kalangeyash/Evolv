@@ -1,3 +1,11 @@
+import type { FitnessGoal, FitnessProfile } from "@/lib/profile/profile";
+import type { FoodDietFlags, NutrientProfile, PortionDef } from "@/lib/nutrition/types";
+import type { RecipeVersion } from "@/lib/nutrition/recipe";
+import type { SetKind } from "@/lib/training/overload";
+import type { PlannedDay, PlannerInput, SplitKind } from "@/lib/training/planner";
+import type { Habit, HabitLog } from "@/lib/habits/habits";
+import type { InsightFeedback } from "@/lib/intelligence/engine";
+import type { Scenario } from "@/lib/simulator/simulator";
 /**
  * EVOLV domain types.
  *
@@ -65,6 +73,8 @@ export interface UserProfile extends Timestamps {
   targetTimeline: string | null;
   /** User-supplied maintenance estimate (kcal/day), overrides formula estimates. */
   maintenanceCaloriesOverride: number | null;
+  /** V3 fitness profile (validated by src/lib/profile); empty for V2 records. */
+  fitness?: Partial<FitnessProfile>;
 }
 
 /* ------------------------------------------------------------------- goals */
@@ -333,6 +343,10 @@ export interface WorkoutExercise extends Timestamps {
   muscleGroup: string | null;
   order: number;
   notes: string | null;
+  /** V3: exercises sharing a group were done as a superset. */
+  supersetGroup?: string | null;
+  /** V3: the user reported discomfort during this exercise. */
+  discomfort?: boolean;
 }
 
 export interface WorkoutSet extends Timestamps {
@@ -344,6 +358,11 @@ export interface WorkoutSet extends Timestamps {
   weightKg: number | null;
   restSec: number | null;
   notes: string | null;
+  /** V3 live-workout detail; V2 sets are working sets with no effort recorded. */
+  kind?: SetKind;
+  rpe?: number | null;
+  rir?: number | null;
+  durationSec?: number | null;
 }
 
 export interface ExerciseDefinition extends Timestamps {
@@ -384,7 +403,20 @@ export interface BodyMeasurement
   date: ISODate;
   source: RecordSource;
   note: string | null;
+  /** V3 measurements (cm). */
+  neckCm?: number | null;
+  shouldersCm?: number | null;
+  armLeftCm?: number | null;
+  armRightCm?: number | null;
+  thighLeftCm?: number | null;
+  thighRightCm?: number | null;
+  calfLeftCm?: number | null;
+  calfRightCm?: number | null;
+  /** User-named measurements, cm. */
+  custom?: Record<string, number>;
 }
+
+export const V3_MEASUREMENT_KEYS = ["neckCm", "shouldersCm", "armLeftCm", "armRightCm", "thighLeftCm", "thighRightCm", "calfLeftCm", "calfRightCm"] as const;
 
 /* ---------------------------------------------------------------- settings */
 
@@ -477,10 +509,91 @@ export interface FoodLibraryItem extends Timestamps, NutrientValues {
   brand: string | null;
   serving: string | null;
   notes: string | null;
+  /** V3: per-100 g nutrients and portions (null/empty on V2 per-serving foods). */
+  category?: string | null;
+  aliases?: string[];
+  per100g?: NutrientProfile | null;
+  portions?: PortionDef[];
+  densityGPerMl?: number | null;
+  foodSource?: "user" | "label" | "recipe" | "history";
+  sourceRef?: string | null;
+  diet?: FoodDietFlags | null;
 }
 
 export interface DailyNote extends Timestamps {
   id: string;
   date: ISODate;
   note: string;
+}
+
+/* --------------------------------------------------------------------- V3 */
+
+export interface FitnessGoalRecord extends Timestamps, FitnessGoal {}
+
+export interface RecipeRecord extends Timestamps {
+  id: string;
+  name: string;
+  currentVersion: number;
+  archived: boolean;
+  timesPrepared: number;
+}
+
+export interface RecipeVersionRecord extends Timestamps {
+  id: string;
+  recipeId: string;
+  version: number;
+  data: RecipeVersion;
+}
+
+export interface MealTemplateItem {
+  name: string;
+  foodId: string | null;
+  grams: number | null;
+  nutrients: NutrientProfile;
+}
+
+export interface MealTemplate extends Timestamps {
+  id: string;
+  name: string;
+  mealCategory: MealCategory | null;
+  items: MealTemplateItem[];
+}
+
+export interface HabitRecord extends Timestamps, Habit {
+  order: number;
+}
+
+export interface HabitLogRecord extends Timestamps, HabitLog {
+  id: string;
+}
+
+export interface ChallengeRecord extends Timestamps {
+  id: string;
+  kind: "steps" | "workouts" | "protein" | "sleep" | "hydration" | "custom";
+  name: string;
+  startDate: ISODate;
+  endDate: ISODate;
+  target: number;
+  unit: string;
+  competitors: { name: string; total: number }[];
+  notes: string | null;
+}
+
+export interface InsightFeedbackRecord extends Timestamps, InsightFeedback {
+  id: string;
+}
+
+export interface SimulationScenarioRecord extends Timestamps {
+  id: string;
+  name: string;
+  inputs: Scenario;
+}
+
+export interface WorkoutPlanRecord extends Timestamps {
+  id: string;
+  name: string;
+  split: SplitKind | "custom";
+  active: boolean;
+  days: PlannedDay[];
+  inputs: Partial<PlannerInput>;
 }
