@@ -19,7 +19,7 @@ import { ConnectionBadge, RunStatusBadge, SyncNowButtons, absoluteTime, latestSy
  * Settings → Integrations → Apple Health, and the Sync Center.
  *
  * Everything shown here is what EVOLV's database actually holds and what
- * EVOLV Sync reported. Nothing is estimated: there is no "next sync"
+ * the iPhone app reported. Nothing is estimated: there is no "next sync"
  * countdown, because iOS alone decides when background syncs run.
  */
 export function IntegrationsView() {
@@ -39,7 +39,7 @@ export function IntegrationsView() {
     <div>
       <PageHeader
         title="Integrations"
-        description="Apple Health reaches EVOLV through EVOLV Sync, a companion app on your iPhone. Websites, including Safari and the installed EVOLV app, cannot read Apple Health."
+        description="Apple Health reaches EVOLV through the EVOLV iPhone app, which also does everything this website does. Websites, including Safari and the installed EVOLV web app, cannot read Apple Health."
         actions={<SyncNowButtons integrations={integrations} />}
       />
 
@@ -56,7 +56,7 @@ export function IntegrationsView() {
           <CardBody className="space-y-4">
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13.5px]">
               <dt className="text-muted">Companion app</dt>
-              <dd>{connected.length ? `EVOLV Sync on ${connected.length} iPhone${connected.length > 1 ? "s" : ""}` : integrations.length ? "Disconnected" : "Not installed or not signed in yet"}</dd>
+              <dd>{connected.length ? `EVOLV app on ${connected.length} iPhone${connected.length > 1 ? "s" : ""}` : integrations.length ? "Disconnected" : "Not installed or not signed in yet"}</dd>
               <dt className="text-muted">Last successful sync</dt>
               <dd title={absoluteTime(last.at)}>
                 {relativeTime(last.at)}
@@ -73,26 +73,26 @@ export function IntegrationsView() {
             {last.error && (last.status === "failed" || last.status === "warning") ? (
               <Callout tone={last.status === "failed" ? "bad" : "warn"} title="Last sync problem">
                 <p>{last.error}</p>
-                <p className="text-muted">EVOLV Sync retries automatically with increasing delays. Data that was not confirmed stays on the iPhone and is sent on the next successful run.</p>
+                <p className="text-muted">The iPhone app retries automatically with increasing delays. Data that was not confirmed stays on the iPhone and is sent on the next successful run.</p>
               </Callout>
             ) : null}
             {failedTypes.length || pendingTypes.length ? (
               <Callout tone="warn" title="Waiting on the iPhone">
                 {failedTypes.length ? <p>Failed: {failedTypes.map((s) => syncTypeLabel(s.dataType)).join(", ")}.</p> : null}
                 {pendingTypes.length ? <p>Not finished in the last run: {pendingTypes.map(syncTypeLabel).join(", ")}.</p> : null}
-                <p className="text-muted">Retry from EVOLV Sync (Sync Now or Failed syncs → Retry now).</p>
+                <p className="text-muted">Retry from the iPhone app (More → Apple Health → Sync Now, or Failed syncs → Retry now).</p>
               </Callout>
             ) : null}
             <Callout tone="info">
-              Background synchronization is controlled by iOS. EVOLV Sync asks to be woken when Apple Health changes, but iOS decides when that happens (often within an hour, sometimes much later, and not while the iPhone is locked after a restart). Opening EVOLV Sync or tapping Sync Now there syncs immediately.
+              Background synchronization is controlled by iOS. The EVOLV iPhone app asks to be woken when Apple Health changes, but iOS decides when that happens (often within an hour, sometimes much later, and not while the iPhone is locked after a restart). Opening the app or tapping Sync Now there syncs immediately.
             </Callout>
           </CardBody>
         </Card>
 
         <Card>
-          <CardHeader title="iPhones" description="Each installation of EVOLV Sync signed in to this account" />
+          <CardHeader title="iPhones" description="Each installation of the EVOLV iPhone app connected to Apple Health" />
           <CardBody>
-            {integrations.length ? <DeviceList integrations={integrations} /> : <EmptyState icon={<Smartphone />} title="No iPhone connected yet" body="Install EVOLV Sync, sign in with this EVOLV account and connect Apple Health." action={{ label: "How to set it up", href: "/integrations/#setup" }} />}
+            {integrations.length ? <DeviceList integrations={integrations} /> : <EmptyState icon={<Smartphone />} title="No iPhone connected yet" body="Install the EVOLV iPhone app, sign in with this EVOLV account and connect Apple Health in More → Apple Health." action={{ label: "How to set it up", href: "/integrations/#setup" }} />}
           </CardBody>
         </Card>
       </div>
@@ -106,7 +106,7 @@ export function IntegrationsView() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Data types" description="Per type, as last reported by EVOLV Sync" />
+          <CardHeader title="Data types" description="Per type, as last reported by the iPhone app" />
           <CardBody>
             {states.length ? (
               <div className="max-h-[420px] overflow-auto">
@@ -202,7 +202,7 @@ function DeviceList({ integrations }: { integrations: HealthIntegration[] }) {
                 {i.deviceName ?? "iPhone"} {i.deviceModel ? <span className="text-faint">({i.deviceModel})</span> : null}
               </p>
               <p className="mt-0.5 text-[12.5px] text-muted">
-                iOS {i.osVersion ?? "?"} · EVOLV Sync {i.appVersion ?? "?"} · {i.enabledTypes.length} data types
+                iOS {i.osVersion ?? "?"} · EVOLV {i.appVersion ?? "?"} · {i.enabledTypes.length} data types
               </p>
               <p className="text-[12.5px] text-muted">
                 {i.connectionStatus === "connected" ? `Connected ${relativeTime(i.connectedAt).toLowerCase()}` : `Disconnected ${relativeTime(i.disconnectedAt).toLowerCase()}`} · History from {i.historyStart ? formatDay(i.historyStart, "d MMM yyyy") : "the beginning"}
@@ -222,7 +222,7 @@ function DeviceList({ integrations }: { integrations: HealthIntegration[] }) {
         open={!!confirm}
         onOpenChange={(o) => !o && setConfirm(null)}
         title="Disconnect this iPhone?"
-        description="EVOLV will refuse further uploads from it, and EVOLV Sync stops syncing the next time it runs. Records already imported stay in EVOLV. To reconnect, open EVOLV Sync and connect Apple Health again."
+        description="EVOLV will refuse further uploads from it, and the iPhone app stops syncing the next time it runs. Records already imported stay in EVOLV. To reconnect, open EVOLV on the iPhone → More → Apple Health."
         confirmLabel="Disconnect"
         busy={busy}
         onConfirm={async () => {
@@ -250,7 +250,7 @@ function CategoryCounts({ summary, enabled }: { summary: HealthSummary; enabled:
   }
   if (summary.workouts.count) add("workouts", "Workouts", summary.workouts);
   if (!rows.size) {
-    return <p className="text-[13px] text-muted">{enabled.size ? "Nothing imported yet. Run Sync Now in EVOLV Sync." : "Nothing imported. Connect Apple Health in EVOLV Sync to start."}</p>;
+    return <p className="text-[13px] text-muted">{enabled.size ? "Nothing imported yet. Run Sync Now in the iPhone app (More → Apple Health)." : "Nothing imported. Connect Apple Health in the iPhone app (More → Apple Health) to start."}</p>;
   }
   return (
     <div className="grid gap-x-8 gap-y-5 md:grid-cols-2 xl:grid-cols-3">
@@ -299,17 +299,17 @@ function ReconciliationCard() {
 function SetupCard() {
   return (
     <Card className="mt-4" id="setup">
-      <CardHeader title="Set up EVOLV Sync" description="About five minutes, once per iPhone" />
+      <CardHeader title="Set up Apple Health on iPhone" description="About five minutes, once per iPhone" />
       <CardBody className="grid gap-6 text-[13.5px] md:grid-cols-2">
         <ol className="list-decimal space-y-2 pl-5">
-          <li>Install <strong>EVOLV Sync</strong> on your iPhone: from TestFlight if you were invited, or build it from the project&rsquo;s <code>ios/</code> folder in Xcode (needs a Mac and an Apple Developer account; see <code>ios/README.md</code>).</li>
-          <li>Open it and sign in with the same email and password as this website.</li>
-          <li>Choose the Apple Health categories to share, then confirm them on Apple&rsquo;s screen.</li>
+          <li>Install <strong>EVOLV</strong> on your iPhone: from TestFlight if you were invited, or build it from the project&rsquo;s <code>ios/</code> folder in Xcode (needs a Mac and an Apple Developer account; see <code>ios/README.md</code>).</li>
+          <li>Open it and sign in with the same email and password as this website. Everything you log on either one appears on the other.</li>
+          <li>Go to <strong>More → Apple Health</strong>, choose the categories to share, then confirm them on Apple&rsquo;s screen.</li>
           <li>Pick how much history to import (7 days to all of it). The first import shows its progress and can be resumed if interrupted.</li>
-          <li>Done. New data syncs in the background when iOS allows, whenever you open EVOLV Sync, and when you tap Sync Now.</li>
+          <li>Done. New data syncs in the background when iOS allows, whenever you open EVOLV, and when you tap Sync Now.</li>
         </ol>
         <div className="space-y-3 text-muted">
-          <p className="flex gap-2"><Info className="mt-0.5 size-4 shrink-0" aria-hidden /> To review or revoke access later: iPhone Settings → Health → Data Access &amp; Devices → EVOLV Sync. Apple does not tell apps which types you allowed, so EVOLV never claims access it cannot verify; types you turn off simply stop receiving data.</p>
+          <p className="flex gap-2"><Info className="mt-0.5 size-4 shrink-0" aria-hidden /> To review or revoke access later: iPhone Settings → Health → Data Access &amp; Devices → EVOLV. Apple does not tell apps which types you allowed, so EVOLV never claims access it cannot verify; types you turn off simply stop receiving data.</p>
           <p>What reaches EVOLV depends on your devices, iOS version and the apps that write to Apple Health. Not every iPhone or Apple Watch measures every type.</p>
         </div>
       </CardBody>
@@ -329,7 +329,7 @@ function DangerZone({ hasData, hasConnected }: { hasData: boolean; hasConnected:
       <CardBody className="flex flex-col gap-4 text-[13.5px] md:flex-row md:items-start md:justify-between">
         <div className="max-w-2xl space-y-1 text-muted">
           <p><strong className="text-text">Disconnect</strong> stops every iPhone from uploading. Imported records stay.</p>
-          <p><strong className="text-text">Delete imported Apple Health records</strong> permanently removes what EVOLV Sync uploaded. Your meals, Gemini imports, manual entries and Apple Health itself are not touched.</p>
+          <p><strong className="text-text">Delete imported Apple Health records</strong> permanently removes what the iPhone app uploaded from Apple Health. Your meals, Gemini imports, manual entries and Apple Health itself are not touched.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={!hasConnected} onClick={() => setDiscOpen(true)}>
@@ -344,7 +344,7 @@ function DangerZone({ hasData, hasConnected }: { hasData: boolean; hasConnected:
         open={discOpen}
         onOpenChange={setDiscOpen}
         title="Disconnect Apple Health on every iPhone?"
-        description="Uploads stop immediately on the server side. EVOLV Sync stops its observers the next time it runs. Imported records are kept."
+        description="Uploads stop immediately on the server side. The iPhone app stops its observers the next time it runs. Imported records are kept."
         confirmLabel="Disconnect all"
         busy={busy}
         onConfirm={async () => {
@@ -356,7 +356,7 @@ function DangerZone({ hasData, hasConnected }: { hasData: boolean; hasConnected:
         open={open}
         onOpenChange={setOpen}
         title="Delete all imported Apple Health records?"
-        description="This permanently deletes the samples, daily totals and workouts EVOLV Sync uploaded to EVOLV. It cannot be undone here, but the originals remain in Apple Health."
+        description="This permanently deletes the samples, daily totals and workouts the iPhone app uploaded from Apple Health. It cannot be undone here, but the originals remain in Apple Health."
         confirmLabel="Delete permanently"
         busy={busy}
         disabled={typed.trim().toUpperCase() !== "DELETE"}
@@ -374,7 +374,7 @@ function DangerZone({ hasData, hasConnected }: { hasData: boolean; hasConnected:
           <input type="checkbox" className="mt-0.5 size-4 accent-[var(--accent)]" checked={alsoDisconnect} onChange={(e) => setAlsoDisconnect(e.target.checked)} />
           <span>
             Also disconnect every iPhone
-            <span className="block text-[12px] text-faint">Leave unticked to start a fresh import: EVOLV Sync will upload your history again on its next run.</span>
+            <span className="block text-[12px] text-faint">Leave unticked to start a fresh import: the iPhone app will upload your history again on its next run.</span>
           </span>
         </label>
         <label className="mt-3 block text-[13px]">

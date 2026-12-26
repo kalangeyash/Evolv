@@ -6,6 +6,7 @@ import { checkDuplicates, commitImport, deleteImport, getImport, getImportRawTex
 import { addFoodEntry, updateFoodEntry, deleteFoodEntry } from "@/lib/db/repos";
 import { dayNutrition } from "@/lib/analytics/nutrition";
 import { startFresh } from "@/lib/account/bootstrap";
+import { PLACEHOLDER_GOAL_NOTE } from "@/lib/db/seed";
 import { countRows, selectAll, selectById, selectFirst } from "@/lib/cloud/read";
 import { Tx } from "@/lib/cloud/tx";
 import type {
@@ -41,10 +42,10 @@ describe("account bootstrap", () => {
     await startFresh();
     await startFresh(); // second device racing: no duplicates
     const profile = await selectFirst<UserProfile>("userProfiles");
-    expect(profile).toMatchObject({ heightCm: 182.9, primaryGoal: "Body recomposition", timezone: "Asia/Kolkata", sex: null, dateOfBirth: null });
+    expect(profile).toMatchObject({ heightCm: null, primaryGoal: "", secondaryGoals: [], sex: null, dateOfBirth: null });
     const goals = await selectAll<GoalVersion>("goalVersions");
     expect(goals).toHaveLength(1);
-    expect(goals[0]).toMatchObject({ calories: 2250, protein: 155, carbs: 220, fat: 70, fiber: 32, effectiveFrom: "1970-01-01" });
+    expect(goals[0]).toMatchObject({ calories: 2000, protein: 100, carbs: 250, fat: 67, fiber: 28, effectiveFrom: "1970-01-01", note: PLACEHOLDER_GOAL_NOTE });
     expect(await countRows("exerciseLibrary")).toBe(12);
     expect(await countRows("applicationSettings")).toBe(1);
     expect(await countRows("userProfiles")).toBe(1);
@@ -83,6 +84,21 @@ describe("commitImport", () => {
     const dup2 = await checkDuplicates(parse(reformatted), reformatted);
     expect(dup2.identical).toBeNull();
     expect(dup2.sameContent).not.toBeNull();
+  });
+
+  it("two identical commits racing (two devices, or a repeated tap) save the day once (BUG-008)", async () => {
+    // No activity: activity_entries is unique per day, which would abort the
+    // second batch by accident. Food-only replies (one meal per message) have
+    // no such guard, so the test uses one.
+    const report = { ...parse(), activity: null };
+    const opts = { report, rawText: RAW, mode: "new" as const, totalsChoice: "calculated" as const, recordWeight: true };
+    const [a, b] = await Promise.allSettled([commitImport(opts), commitImport(opts)]);
+    const ok = [a, b].filter((x): x is PromiseFulfilledResult<Awaited<ReturnType<typeof commitImport>>> => x.status === "fulfilled").map((x) => x.value);
+    expect(ok.length).toBeGreaterThanOrEqual(1);
+    expect(await foodOn("2026-11-25")).toHaveLength(6);
+    expect(await countRows("dailyImports")).toBe(1);
+    expect(await countRows("weightEntries")).toBe(1);
+    if (ok.length === 2) expect(ok.filter((r) => r.alreadySaved)).toHaveLength(1);
   });
 
   it("refuses a second 'new' import for the same date without confirmation", async () => {

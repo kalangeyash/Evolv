@@ -31,6 +31,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      # The iOS app runs src/lib through this committed bundle; it must match the source.
+      - name: iOS EVOLV Core bundle is current
+        run: pnpm build:ios-core --check
 
   # Auth, Row Level Security, transactions, sync, migration and backup tests
   # run against a real (throwaway) Supabase stack inside the runner. They

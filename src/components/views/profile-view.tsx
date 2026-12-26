@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { LoadingBlock } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea, numToInput, parseInputNumber } from "@/components/ui/input";
 import { MEASUREMENT_LABEL } from "@/lib/utils/format";
+import { FitnessProfileCard } from "@/components/v3/fitness-profile-card";
 
 type Form = Record<string, string>;
 
@@ -140,7 +141,7 @@ export function ProfileView() {
               </Field>
               <div className="col-span-2">
                 <p className="mb-1.5 text-[13px] font-medium text-muted">Height</p>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Input aria-label="Feet" inputMode="numeric" value={f.feet} onChange={(e) => setFeetInches(e.target.value, f.inches)} className="w-16" />
                   <span className="text-muted">ft</span>
                   <Input aria-label="Inches" inputMode="numeric" value={f.inches} onChange={(e) => setFeetInches(f.feet, e.target.value)} className="w-16" />
@@ -262,6 +263,9 @@ export function ProfileView() {
             </CardBody>
           </Card>
         </div>
+      </div>
+      <div className="mt-4">
+        <FitnessProfileCard profile={profile} />
       </div>
     </div>
   );

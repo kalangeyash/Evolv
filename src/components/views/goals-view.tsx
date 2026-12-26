@@ -6,7 +6,7 @@ import { useGoals, useSettings } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
 import { deleteGoalVersion, saveGoalVersion, ValidationError } from "@/lib/db/repos";
 import { goalsForDate, macroConsistency } from "@/lib/analytics/goals";
-import { EPOCH_DATE } from "@/lib/db/seed";
+import { EPOCH_DATE, isPlaceholderGoal } from "@/lib/db/seed";
 import { formatDay, isISODate, todayISO } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/format";
 import { PageHeader } from "@/components/layout/page-header";
@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Callout, LoadingBlock } from "@/components/ui/feedback";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input, numToInput, parseInputNumber } from "@/components/ui/input";
+import { FitnessGoalsCard } from "@/components/v3/fitness-goals-card";
+import { MaintenanceCard } from "@/components/v3/maintenance-card";
 
 const FIELDS: { k: keyof GoalTargets; label: string; required?: boolean; group: "nutrition" | "activity" | "body" }[] = [
   { k: "calories", label: "Calories (kcal)", required: true, group: "nutrition" },
@@ -75,6 +77,11 @@ export function GoalsView() {
   return (
     <div>
       <PageHeader title="Goals & Targets" description="Working targets, not medical prescriptions. Changes apply from the date you choose; earlier days keep the targets that applied then." />
+      {isPlaceholderGoal(current) ? (
+        <Callout tone="warn" title="These are placeholder targets" className="mb-4">
+          EVOLV filled in round reference numbers when your account was created so the screens work. They are not a recommendation for you. Enter your own targets below; days before you change them will keep the placeholder.
+        </Callout>
+      ) : null}
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <Card>
           <CardHeader title="Targets" description={`Currently in force since ${current.effectiveFrom === EPOCH_DATE ? "the start" : formatDay(current.effectiveFrom, "d MMM yyyy")}`} />
@@ -166,6 +173,10 @@ export function GoalsView() {
             </CardBody>
           </Card>
         </div>
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <FitnessGoalsCard />
+        <MaintenanceCard />
       </div>
       <ConfirmDialog
         open={!!del}

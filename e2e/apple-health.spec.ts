@@ -96,7 +96,7 @@ test("Apple Health records from EVOLV Sync appear across EVOLV, update live, and
   await page.goto("integrations/");
   await expect(page.getByRole("heading", { name: "Integrations" })).toBeVisible();
   await expect(page.getByText(/^Connected/).first()).toBeVisible();
-  await expect(page.getByText("EVOLV Sync on 1 iPhone")).toBeVisible();
+  await expect(page.getByText("EVOLV app on 1 iPhone")).toBeVisible();
   await expect(page.getByText("First import").first()).toBeVisible();
 
   // Activity: Apple Health steps and energy, labelled with their source.
@@ -133,7 +133,7 @@ test("Apple Health records from EVOLV Sync appear across EVOLV, update live, and
   // Website "Sync Now" refreshes cloud data and reports the real last upload.
   await page.goto("integrations/");
   await page.getByRole("button", { name: "Sync Now" }).first().click();
-  await expect(page.getByText(/Refreshed\. EVOLV Sync last uploaded Apple Health data/)).toBeVisible();
+  await expect(page.getByText(/Refreshed\. The EVOLV iPhone app last uploaded Apple Health data/)).toBeVisible();
 
   // Delete imported records (explicit confirmation); EVOLV's own entry stays.
   await page.getByRole("button", { name: "Delete imported records" }).click();
@@ -152,8 +152,8 @@ test("without EVOLV Sync, the website explains how to connect and never pretends
   await page.goto("integrations/");
   await expect(page.getByText("Not set up")).toBeVisible();
   await expect(page.getByText("No iPhone connected yet")).toBeVisible();
-  await page.getByRole("button", { name: "Open EVOLV Sync on iPhone" }).click();
-  await expect(page.getByRole("dialog")).toContainText(/Install EVOLV Sync/);
+  await page.getByRole("button", { name: "Open EVOLV on iPhone" }).click();
+  await expect(page.getByRole("dialog")).toContainText(/Install the EVOLV app/);
   await page.keyboard.press("Escape");
   await page.goto(`sleep/?date=${DAY}`);
   await expect(page.getByText("No sleep or recovery data in this range")).toBeVisible();

@@ -4,6 +4,18 @@ _Last updated: 2026-11-29 (v2.0.0, cloud migration)_
 
 "Complete" means implemented **and** verified by the test or check named next to it.
 
+## EVOLV for iPhone: full native app — 2026-12-08
+
+The iOS app is no longer only an Apple Health uploader: it covers the website's features natively (ios/README.md, "What the app does"). "Done" means implemented and verified by the named check; "needs device" means not yet run on an iPhone or in Xcode.
+
+| Part | Status | Verified by |
+|---|---|---|
+| EVOLV Core bundle (website domain layer for JavaScriptCore) | Done | `src/native/core.bundle.test.ts` (7, runs the bundle in a bare JS context against a fake PostgREST); `pnpm build:ios-core --check` |
+| JavaScriptCore bridge, auth headers, errors, screen decoding, JSON import from Swift | Done | `swift run evolv-sync-checks` (9 new checks, 45 total) |
+| SwiftUI app (Today, Journal, Import, Training, More: Nutrition, Activity, Body, Sleep, Insights, History, Goals, Profile, Apple Health, Account, Data, Settings) | Code complete; **needs Xcode build + device** | `ios/scripts/typecheck-app.sh` (macOS SDK); CI builds for the iOS Simulator |
+| Sign up, password reset email, change password, sign out everywhere | Code complete; **needs device** | Type-checked; same Supabase Auth endpoints as the website |
+| Physical iPhone testing of the new screens | **Not done** | ios/README.md §7, rows 23–34 |
+
 ## Apple Health integration (EVOLV Sync) — 2026-11-30
 
 "Done" means implemented and verified by the named test; "needs device" means implemented but not yet run on an iPhone. See APPLE_HEALTH.md and ios/README.md.

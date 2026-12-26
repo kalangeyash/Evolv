@@ -123,7 +123,7 @@ function DayJournal({ date, onOpen }: { date: string; onOpen: (e: FoodEntry | nu
       <div className="space-y-4">
         <Card className="lg:sticky lg:top-24">
           <CardHeader title="Day totals" description={day.source === "reported" ? "From the report's totals" : "Sum of entries"} />
-          <CardBody>{g ? <NutrientProgressList totals={day.totals} targets={g} missing={day.missing} tolerance={settings.calorieTolerancePct} compact /> : null}</CardBody>
+          <CardBody>{g ? <NutrientProgressList totals={day.totals} targets={g} missing={day.missing} complete={day.complete} tolerance={settings.calorieTolerancePct} compact /> : null}</CardBody>
         </Card>
       </div>
     </div>

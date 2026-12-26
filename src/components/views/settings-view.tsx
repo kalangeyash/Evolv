@@ -18,6 +18,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils/cn";
 import { InstallGuide } from "@/components/install-guide";
 import { isIOS, isStandalone, notificationsSupported } from "@/lib/utils/platform";
+import { OfflineSettingsCard } from "@/components/v3/offline-sync";
 
 export function SettingsView() {
   const settings = useSettings();
@@ -114,9 +115,9 @@ export function SettingsView() {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Integrations" description="Connect Apple Health through the EVOLV Sync iPhone app" />
+          <CardHeader title="Integrations" description="Connect Apple Health through the EVOLV iPhone app" />
           <CardBody className="space-y-3 text-[13.5px]">
-            <p className="text-muted">Steps, workouts, sleep, weight and heart data from Apple Health appear across EVOLV once EVOLV Sync is set up. Browsers cannot read Apple Health themselves.</p>
+            <p className="text-muted">Steps, workouts, sleep, weight and heart data from Apple Health appear across EVOLV once Apple Health is connected in the EVOLV iPhone app. Browsers cannot read Apple Health themselves.</p>
             <Link href="/integrations/" className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-surface-3 px-4 text-sm font-medium hover:bg-line">
               <HeartPulse className="size-4" aria-hidden /> Apple Health and Sync Center
             </Link>
@@ -129,6 +130,7 @@ export function SettingsView() {
           </CardBody>
         </Card>
         <CloudCard />
+        <OfflineSettingsCard />
       </div>
     </div>
   );

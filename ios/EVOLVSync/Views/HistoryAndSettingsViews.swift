@@ -96,7 +96,7 @@ struct IssuesView: View {
             } header: {
                 Text("Waiting to sync")
             } footer: {
-                Text("Nothing is lost while a type waits: EVOLV Sync only marks Apple Health data as synced after EVOLV confirms it, so the next run sends it again.")
+                Text("Nothing is lost while a type waits: EVOLV only marks Apple Health data as synced after EVOLV confirms it, so the next run sends it again.")
             }
             .listRowBackground(Theme.surface)
 
@@ -104,7 +104,7 @@ struct IssuesView: View {
                 LabeledContent("Attempts so far", value: "\(model.state.retry.attempts) of \(RetryPolicy.maxAutomaticAttempts)")
                 LabeledContent("Earliest next retry", value: Format.absolute(model.state.retry.nextAttemptAt))
                 if let e = model.state.retry.lastError { Text(e).font(.caption).foregroundStyle(Theme.muted) }
-                Text("iOS decides when background retries actually run. After \(RetryPolicy.maxAutomaticAttempts) failed attempts EVOLV Sync waits for new Health data, for you to open the app, or for Sync Now.")
+                Text("iOS decides when background retries actually run. After \(RetryPolicy.maxAutomaticAttempts) failed attempts EVOLV waits for new Health data, for you to open the app, or for Sync Now.")
                     .font(.caption).foregroundStyle(Theme.faint)
             }
             .listRowBackground(Theme.surface)
@@ -127,21 +127,15 @@ struct IssuesView: View {
     }
 }
 
-struct SettingsView: View {
+/// Apple Health sync settings (account settings live in More → Account).
+struct HealthSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmDisconnect = false
-    @State private var confirmSignOut = false
     @State private var categories: Set<HealthCategory> = []
     @State private var extendTo: HistoryRange?
 
     var body: some View {
         List {
-            Section("Account") {
-                LabeledContent("Signed in as", value: model.session?.email ?? "—")
-                Button("Sign out", role: .destructive) { confirmSignOut = true }
-            }
-            .listRowBackground(Theme.surface)
-
             Section {
                 ForEach(HealthCategory.allCases) { c in
                     Toggle(isOn: Binding(get: { categories.contains(c) }, set: { on in if on { categories.insert(c) } else { categories.remove(c) } })) {
@@ -176,7 +170,7 @@ struct SettingsView: View {
             .listRowBackground(Theme.surface)
 
             Section {
-                Text("Review or change what EVOLV Sync may read in Settings → Health → Data Access & Devices → EVOLV Sync, or in the Health app under Sharing → Apps.")
+                Text("Review or change what EVOLV may read in Settings → Health → Data Access & Devices → EVOLV, or in the Health app under Sharing → Apps.")
                     .font(.footnote).foregroundStyle(Theme.muted)
                 if let url = Platform.healthAppURL {
                     Button("Open the Health app") { Platform.open(url) }.foregroundStyle(Theme.accent)
@@ -191,10 +185,9 @@ struct SettingsView: View {
 
             Section {
                 if let site = model.websiteURL {
-                    Button("Open EVOLV") { Platform.open(site) }.foregroundStyle(Theme.accent)
                     Button("Sync Center on the website") { Platform.open(site.appendingPathComponent("integrations/")) }.foregroundStyle(Theme.accent)
                 }
-                Text("Records are sent over HTTPS to your EVOLV account and protected so only your account can read them. EVOLV Sync keeps no copy of your health data on this iPhone: only its sync position and a summary of recent runs. No analytics, no advertising.")
+                Text("Records are sent over HTTPS to your EVOLV account and protected so only your account can read them. EVOLV keeps no copy of your health data on this iPhone: only its sync position and a summary of recent runs. No analytics, no advertising.")
                     .font(.footnote).foregroundStyle(Theme.muted)
             } header: {
                 Text("EVOLV and privacy")
@@ -215,7 +208,7 @@ struct SettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
-        .navigationTitle("Settings")
+        .navigationTitle("Apple Health settings")
         .inlineNavigationTitle()
         .onAppear { categories = model.enabledCategories }
         .confirmationDialog("Disconnect Apple Health from EVOLV?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
@@ -223,17 +216,12 @@ struct SettingsView: View {
         } message: {
             Text("Nothing more will be uploaded from this iPhone. Your existing EVOLV records are not deleted.")
         }
-        .confirmationDialog("Sign out of EVOLV Sync?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-        } message: {
-            Text("Signing out also disconnects Apple Health on this iPhone. Your EVOLV records are kept.")
-        }
         .confirmationDialog("Import more history?", isPresented: Binding(get: { extendTo != nil }, set: { if !$0 { extendTo = nil } }), titleVisibility: .visible) {
             Button("Import \(extendTo?.title.lowercased() ?? "")") {
                 if let r = extendTo { Task { await model.extendHistory(to: r) } }
             }
         } message: {
-            Text("EVOLV Sync reads your Apple Health history again from the new start date. Records already in EVOLV are not duplicated.")
+            Text("EVOLV reads your Apple Health history again from the new start date. Records already in EVOLV are not duplicated.")
         }
     }
 

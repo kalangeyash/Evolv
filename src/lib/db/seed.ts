@@ -5,18 +5,38 @@ import type {
   UserProfile,
 } from "./types";
 import { newId } from "@/lib/utils/ids";
+import { isValidTimeZone } from "@/lib/utils/dates";
 
 /**
- * Initial data supplied by the owner in the EVOLV brief.
- * Nothing here is invented: unspecified profile fields stay null.
+ * Initial records for a "Start fresh" account.
+ *
+ * V3 (BUG-011): no account inherits anyone's personal measurements or goals.
+ * Height, sex, age and goals stay empty until the user enters them. The
+ * schema requires a first set of positive nutrition targets, so new
+ * accounts get a clearly labelled placeholder version (see
+ * isPlaceholderGoal) that the app asks the user to replace. Existing
+ * accounts are never modified by these defaults.
  */
 
-/** 6 ft = 72 in = 182.88 cm; stored to one decimal. */
-export const INITIAL_HEIGHT_CM = 182.9;
-export const INITIAL_WEIGHT_KG = 90;
+/** Note that marks the placeholder targets of a new account. */
+export const PLACEHOLDER_GOAL_NOTE = "Placeholder targets: set your own in Goals (not a recommendation).";
+
+export function isPlaceholderGoal(g: { note: string | null; source: string } | null | undefined): boolean {
+  return !!g && g.source === "profile" && g.note === PLACEHOLDER_GOAL_NOTE;
+}
 
 /** Goal versions starting here apply to any backdated day before the first change. */
 export const EPOCH_DATE = "1970-01-01";
+
+/** The device's IANA zone when the account is created; Asia/Kolkata if unavailable. */
+export function deviceTimeZone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz && isValidTimeZone(tz) ? tz : "Asia/Kolkata";
+  } catch {
+    return "Asia/Kolkata";
+  }
+}
 
 export function initialProfile(now: string): UserProfile {
   return {
@@ -25,19 +45,12 @@ export function initialProfile(now: string): UserProfile {
     dateOfBirth: null,
     ageYears: null,
     sex: null,
-    heightCm: INITIAL_HEIGHT_CM,
-    primaryGoal: "Body recomposition",
-    secondaryGoals: [
-      "Fat loss",
-      "Muscle gain",
-      "Improved strength",
-      "Improved cardiovascular fitness",
-      "Better nutrition consistency",
-      "Sustainable lifestyle habits",
-    ],
-    activityDevice: "Apple Watch",
-    country: "India",
-    timezone: "Asia/Kolkata",
+    heightCm: null,
+    primaryGoal: "",
+    secondaryGoals: [],
+    activityDevice: null,
+    country: null,
+    timezone: deviceTimeZone(),
     currency: "INR",
     fitnessExperience: null,
     activityLevel: null,
@@ -56,11 +69,14 @@ export function initialGoals(now: string): GoalVersion {
   return {
     id: newId("goal"),
     effectiveFrom: EPOCH_DATE,
-    calories: 2250,
-    protein: 155,
-    carbs: 220,
-    fat: 70,
-    fiber: 32,
+    // Round reference figures whose macros are consistent with the calories
+    // (100×4 + 250×4 + 67×9 = 2,003 kcal). Shown as placeholders, never used
+    // to judge anything as "your target" without the placeholder label.
+    calories: 2000,
+    protein: 100,
+    carbs: 250,
+    fat: 67,
+    fiber: 28,
     // Activity targets were not specified in the brief; they come from the
     // Apple Watch goals inside each imported report, or can be set manually.
     steps: null,
@@ -69,7 +85,7 @@ export function initialGoals(now: string): GoalVersion {
     standHours: null,
     targetWeightKg: null,
     targetWaistCm: null,
-    note: "Initial working targets (editable; not a medical prescription).",
+    note: PLACEHOLDER_GOAL_NOTE,
     source: "profile",
     createdAt: now,
     updatedAt: now,

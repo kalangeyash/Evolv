@@ -5,4 +5,5 @@ xcuserdata/
 DerivedData/
 *.xcuserstate
 EVOLVSyncKit/.build/
+EVOLVSyncKit/.build-typecheck/
 EVOLVSyncKit/.swiftpm/

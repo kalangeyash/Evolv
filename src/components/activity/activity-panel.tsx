@@ -85,7 +85,7 @@ const FIELD_LABEL: Record<string, string> = {
 function provenance(entry: ActivityEntry | ReconciledActivity): string {
   const r = entry as Partial<ReconciledActivity>;
   const via = r.healthSources?.length ? ` (${r.healthSources.join(", ")})` : "";
-  if (entry.source === "apple_health") return `From Apple Health${via}, synced by EVOLV Sync`;
+  if (entry.source === "apple_health") return `From Apple Health${via}, synced by the EVOLV iPhone app`;
   const base = entry.source === "import" ? "From your Apple Watch summary in the daily report" : "Entered in EVOLV";
   if (r.healthFields?.length) return `${base}; ${r.healthFields.map((f) => FIELD_LABEL[f]).join(", ")} from Apple Health${via}`;
   return base;

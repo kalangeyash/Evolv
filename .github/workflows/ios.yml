@@ -1,21 +1,36 @@
-name: EVOLV Sync (iOS core)
+name: EVOLV iOS
 
-# Builds EVOLVSyncKit (auth, API client, HealthKit reader, sync engine) and runs
-# its checks on macOS. HealthKit compiles against the macOS SDK, so the core
-# is verified without a device; the app target and real HealthKit behaviour
-# still need Xcode and a physical iPhone (ios/README.md).
+# EVOLVSyncKit (auth, EVOLV Core bridge, API client, HealthKit reader, sync
+# engine) is built and checked on macOS: HealthKit and JavaScriptCore compile
+# against the macOS SDK, so the core is verified without a device. The app
+# target is type-checked and then built for the iOS Simulator with Xcode.
+# Real HealthKit behaviour still needs a physical iPhone (ios/README.md §7).
 on:
   push:
     branches: [main, development]
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "src/lib/**", "src/native/**", "scripts/build-ios-core.mjs", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "src/lib/**", "src/native/**", "scripts/build-ios-core.mjs", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  bundle:
+    # The app ships src/lib as ios/…/Resources/evolv-core.js; it must match the source.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:ios-core --check
+      - run: pnpm exec vitest run --project unit src/native
+
   core:
     runs-on: macos-latest
     defaults:
@@ -24,5 +39,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - name: Sync engine checks
+      - name: Sync engine and EVOLV Core checks
         run: swift run evolv-sync-checks
+
+  app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Type-check the app target
+        run: ios/scripts/typecheck-app.sh
+      - name: Build the app for the iOS Simulator (unsigned)
+        run: |
+          xcodebuild -project ios/EVOLVSync.xcodeproj -scheme EVOLVSync \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -n 40
+          test "${PIPESTATUS[0]}" -eq 0
+        shell: bash

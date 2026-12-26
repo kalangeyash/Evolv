@@ -1,8 +1,8 @@
 /**
- * Opening EVOLV Sync (the iOS companion) from the website.
+ * Opening the EVOLV iPhone app from the website.
  *
  * A website cannot read Apple Health: only the native app can. The website's
- * "Open EVOLV Sync" button asks iOS to open the app through its URL scheme
+ * "Open EVOLV on iPhone" button asks iOS to open the app through its URL scheme
  * (evolv://sync), which makes the app run a sync. If the app is not installed,
  * iOS cannot open the link and the page stays visible, so after a short wait
  * the website shows installation instructions instead.
@@ -22,7 +22,7 @@ export function canOpenCompanion(): boolean {
 }
 
 /**
- * Tries to open EVOLV Sync. Resolves "opened" if the page was hidden (iOS
+ * Tries to open the EVOLV iPhone app. Resolves "opened" if the page was hidden (iOS
  * switched to the app), otherwise "not-installed" after `waitMs`.
  */
 export function openCompanion(waitMs = 1600): Promise<OpenResult> {

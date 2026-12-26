@@ -235,7 +235,7 @@ function EnergyBalance({ date, series, weights, profile, food, overrides }: {
   const chosen: MaintenanceEstimate = formula.confidence === "user" ? formula : trend.kcal !== null ? trend : formula;
   const day = dayNutrition(date, food.filter((f) => f.date === date), overrides.find((o) => o.date === date) ?? null);
   const bal = energyBalance(day, chosen);
-  const week = series.filter((d) => d.date > shiftDate(date, -7) && d.logged && d.totals.calories !== null && d.missing.calories === 0);
+  const week = series.filter((d) => d.date > shiftDate(date, -7) && d.logged && d.complete.calories);
   const weekAvg = mean(week.map((d) => d.totals.calories));
   const activeImport = imports?.find((i) => i.status === "active");
 

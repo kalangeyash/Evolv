@@ -25,12 +25,19 @@ enum Platform {
     }
 
     static var settingsURL: URL? { URL(string: UIApplication.openSettingsURLString) }
-    /// Opens the Health app (Sharing → Apps → EVOLV Sync to review access).
+    /// Opens the Health app (Sharing → Apps → EVOLV to review access).
     static var healthAppURL: URL? { URL(string: "x-apple-health://") }
+
+    static func paste() -> String? { UIPasteboard.general.string }
+    static var hasPasteboardText: Bool { UIPasteboard.general.hasStrings }
+
+    static func haptic(_ success: Bool = true) {
+        UINotificationFeedbackGenerator().notificationOccurred(success ? .success : .error)
+    }
 
     /// Lets a manual sync finish if the user switches apps mid-upload.
     static func beginBackgroundWork() -> UIBackgroundTaskIdentifier {
-        UIApplication.shared.beginBackgroundTask(withName: "EVOLV Sync")
+        UIApplication.shared.beginBackgroundTask(withName: "EVOLV")
     }
 
     static func endBackgroundWork(_ id: UIBackgroundTaskIdentifier) {
@@ -45,6 +52,18 @@ extension View {
 
     func passwordField() -> some View {
         textContentType(.password)
+    }
+
+    func newPasswordField() -> some View {
+        textContentType(.newPassword)
+    }
+
+    func numericKeyboard(decimals: Bool = true) -> some View {
+        keyboardType(decimals ? .decimalPad : .numberPad)
+    }
+
+    func plainTextEntry() -> some View {
+        textInputAutocapitalization(.sentences)
     }
 
     func inlineNavigationTitle() -> some View {
@@ -62,6 +81,9 @@ enum Platform {
     static func open(_ url: URL) {}
     static var settingsURL: URL? { nil }
     static var healthAppURL: URL? { nil }
+    static func paste() -> String? { nil }
+    static var hasPasteboardText: Bool { false }
+    static func haptic(_ success: Bool = true) {}
     static func beginBackgroundWork() -> Int { 0 }
     static func endBackgroundWork(_ id: Int) {}
 }
@@ -69,6 +91,9 @@ enum Platform {
 extension View {
     func emailField() -> some View { self }
     func passwordField() -> some View { self }
+    func newPasswordField() -> some View { self }
+    func numericKeyboard(decimals: Bool = true) -> some View { self }
+    func plainTextEntry() -> some View { self }
     func inlineNavigationTitle() -> some View { self }
 }
 #endif

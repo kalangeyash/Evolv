@@ -24,7 +24,7 @@ import type {
   WorkoutType,
 } from "@/lib/db/types";
 import { MEAL_CATEGORIES, NUTRIENT_KEYS, WORKOUT_TYPES } from "@/lib/db/types";
-import { isISODate } from "@/lib/utils/dates";
+import { isISODate, isValidTimeZone, zonedInstant } from "@/lib/utils/dates";
 import { WEEKDAYS, parseDateText, parseNumber, parseTimeText, round1, toNumber } from "./text";
 import { detectBrand, inferMealCategory, inferWorkoutType } from "./labels";
 import {
@@ -519,9 +519,10 @@ function readWorkouts(src: unknown, ctx: Ctx): ParsedWorkout[] {
   });
 }
 
-/** "2026-11-29" + "23:40" → ISO instant, for Asia/Kolkata only (the app's timezone). */
-function istInstant(date: string, time: string): string {
-  return new Date(`${date}T${time}:00+05:30`).toISOString();
+/** Report timezone → IANA zone. "IST" is common in reports but is not an IANA name. */
+function reportZone(timezone: string | null): string | null {
+  if (!timezone || timezone === "IST") return "Asia/Kolkata";
+  return isValidTimeZone(timezone) ? timezone : null;
 }
 
 function previousDay(date: string): string {
@@ -538,11 +539,14 @@ function readSleep(src: unknown, date: string | null, timezone: string | null, c
   const quality = num(src.quality_1_to_5 ?? src.quality, "Sleep quality", ctx, { int: true, min: 1, max: 5 });
   let startAt: string | null = null;
   let endAt: string | null = null;
-  if (start && end && date && (!timezone || timezone === "Asia/Kolkata" || timezone === "IST")) {
+  const zone = reportZone(timezone);
+  if (start && end && date && zone) {
     // The night before: the sleep ends on the report's date.
-    endAt = istInstant(date, end);
-    startAt = istInstant(start < end ? date : previousDay(date), start);
+    endAt = zonedInstant(date, end, zone);
+    startAt = zonedInstant(start < end ? date : previousDay(date), start, zone);
     if (durationMin === null) durationMin = Math.round((Date.parse(endAt) - Date.parse(startAt)) / 60000);
+  } else if (start && end && date && !zone) {
+    ctx.issues.push({ level: "info", message: `Timezone “${timezone}” is not recognised, so sleep start and end times were not converted; the duration is kept.` });
   }
   if (durationMin === null && quality === null && !startAt) return null;
   return { startAt, endAt, durationMin, quality };
