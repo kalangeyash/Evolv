@@ -52,6 +52,7 @@ export function NutrientProgressList({
   totals,
   targets,
   missing,
+  complete,
   tolerance,
   keys = NUTRIENT_KEYS as unknown as NutrientKey[],
   compact,
@@ -59,6 +60,8 @@ export function NutrientProgressList({
   totals: NutrientValues;
   targets: Record<NutrientKey, number> | null;
   missing?: Record<NutrientKey, number>;
+  /** Per-nutrient completeness from dayNutrition; a complete total (e.g. reported) is never marked partial. */
+  complete?: Record<NutrientKey, boolean>;
   tolerance: number;
   keys?: NutrientKey[];
   compact?: boolean;
@@ -71,7 +74,7 @@ export function NutrientProgressList({
         const remaining = c !== null && t !== null ? t - c : null;
         const p = c !== null && t ? (c / t) * 100 : null;
         const unit = NUTRIENT_UNITS[k];
-        const partial = (missing?.[k] ?? 0) > 0 && c !== null;
+        const partial = (missing?.[k] ?? 0) > 0 && c !== null && !(complete?.[k] ?? false);
         return (
           <li key={k}>
             <div className="mb-1.5 flex items-baseline justify-between gap-3">

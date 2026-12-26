@@ -6,7 +6,7 @@ import { useGoals, useSettings } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
 import { deleteGoalVersion, saveGoalVersion, ValidationError } from "@/lib/db/repos";
 import { goalsForDate, macroConsistency } from "@/lib/analytics/goals";
-import { EPOCH_DATE } from "@/lib/db/seed";
+import { EPOCH_DATE, isPlaceholderGoal } from "@/lib/db/seed";
 import { formatDay, isISODate, todayISO } from "@/lib/utils/dates";
 import { fmt } from "@/lib/utils/format";
 import { PageHeader } from "@/components/layout/page-header";
@@ -75,6 +75,11 @@ export function GoalsView() {
   return (
     <div>
       <PageHeader title="Goals & Targets" description="Working targets, not medical prescriptions. Changes apply from the date you choose; earlier days keep the targets that applied then." />
+      {isPlaceholderGoal(current) ? (
+        <Callout tone="warn" title="These are placeholder targets" className="mb-4">
+          EVOLV filled in round reference numbers when your account was created so the screens work. They are not a recommendation for you. Enter your own targets below; days before you change them will keep the placeholder.
+        </Callout>
+      ) : null}
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <Card>
           <CardHeader title="Targets" description={`Currently in force since ${current.effectiveFrom === EPOCH_DATE ? "the start" : formatDay(current.effectiveFrom, "d MMM yyyy")}`} />

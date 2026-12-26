@@ -21,9 +21,27 @@ export interface DayNutrition {
   totals: NutrientValues;
   source: "entries" | "reported" | "none";
   entryCount: number;
-  /** Entries lacking each nutrient — totals are partial when > 0. */
+  /** Entries lacking each nutrient (entry-level detail, kept even when reported totals are used). */
   missing: Record<NutrientKey, number>;
+  /**
+   * Whether the day's total for each nutrient is complete, decided once here
+   * for every consumer (averages, adherence, streaks, maintenance, insights):
+   * - from entries: every entry supplies the nutrient;
+   * - from reported totals: the report states that nutrient (null = missing).
+   */
+  complete: Record<NutrientKey, boolean>;
 }
+
+/** Data quality of a nutrient on one day. */
+export type NutrientCoverage = "complete" | "partial" | "missing";
+
+export function nutrientCoverage(d: DayNutrition, k: NutrientKey): NutrientCoverage | null {
+  if (!d.logged) return null;
+  if (d.complete[k]) return "complete";
+  return d.totals[k] === null ? "missing" : "partial";
+}
+
+const allKeys = (v: boolean): Record<NutrientKey, boolean> => ({ calories: v, protein: v, carbs: v, fat: v, fiber: v });
 
 /** Sum a day's entries. A nutrient no entry supplies stays null (not 0). */
 export function sumFood(entries: Pick<FoodEntry, NutrientKey>[]): { totals: NutrientValues; missing: Record<NutrientKey, number> } {
@@ -44,8 +62,12 @@ export function sumFood(entries: Pick<FoodEntry, NutrientKey>[]): { totals: Nutr
 export function dayNutrition(date: ISODate, entries: FoodEntry[], override?: DailyNutritionSummary | null): DayNutrition {
   const { totals, missing } = sumFood(entries);
   if (override && override.mode === "reported") {
-    return { date, logged: true, totals: { ...override.totals }, source: "reported", entryCount: entries.length, missing };
+    const complete = allKeys(false);
+    for (const k of NUTRIENT_KEYS) complete[k] = typeof override.totals[k] === "number";
+    return { date, logged: true, totals: { ...override.totals }, source: "reported", entryCount: entries.length, missing, complete };
   }
+  const complete = allKeys(false);
+  if (entries.length) for (const k of NUTRIENT_KEYS) complete[k] = missing[k] === 0 && totals[k] !== null;
   return {
     date,
     logged: entries.length > 0,
@@ -53,6 +75,7 @@ export function dayNutrition(date: ISODate, entries: FoodEntry[], override?: Dai
     source: entries.length ? "entries" : "none",
     entryCount: entries.length,
     missing,
+    complete,
   };
 }
 
@@ -78,12 +101,18 @@ export interface PeriodNutrition {
   end: ISODate;
   days: number;
   loggedDays: number;
-  /** Averages over logged days only; unlogged days are not counted as zero. */
+  /**
+   * Averages over days whose total for that nutrient is complete. Unlogged
+   * days are not zeros, and partial days (a lower bound only) are excluded.
+   */
   averages: NutrientValues;
-  /** Days on which each target was met, out of logged days with data for that nutrient. */
+  /** Days on which each target was met, out of days with a complete value and a target. */
   targetMetDays: Record<NutrientKey, { met: number; of: number }>;
+  /** Highest / lowest complete day for each nutrient. */
   highest: Record<NutrientKey, DayNutrition | null>;
   lowest: Record<NutrientKey, DayNutrition | null>;
+  /** Logged days by data quality, per nutrient. */
+  coverage: Record<NutrientKey, { complete: number; partial: number; missing: number }>;
 }
 
 export function periodNutrition(
@@ -96,12 +125,20 @@ export function periodNutrition(
   const targetMetDays = {} as PeriodNutrition["targetMetDays"];
   const highest = {} as PeriodNutrition["highest"];
   const lowest = {} as PeriodNutrition["lowest"];
+  const coverage = {} as PeriodNutrition["coverage"];
   for (const k of NUTRIENT_KEYS) {
-    const m = mean(logged.map((d) => d.totals[k]));
+    const full = logged.filter((d) => d.complete[k]);
+    coverage[k] = { complete: full.length, partial: 0, missing: 0 };
+    for (const d of logged) {
+      const c = nutrientCoverage(d, k);
+      if (c === "partial") coverage[k].partial++;
+      else if (c === "missing") coverage[k].missing++;
+    }
+    const m = mean(full.map((d) => d.totals[k]));
     averages[k] = m === null ? null : Math.round(m * 10) / 10;
     let met = 0;
     let of = 0;
-    for (const d of logged) {
+    for (const d of full) {
       const g = goalsForDate(goals, d.date);
       const r = targetMet(k, d.totals[k], g ? g[k] : null, calorieTolerancePct);
       if (r !== null) {
@@ -110,8 +147,8 @@ export function periodNutrition(
       }
     }
     targetMetDays[k] = { met, of };
-    highest[k] = maxBy(logged, (d) => d.totals[k]);
-    lowest[k] = minBy(logged, (d) => d.totals[k]);
+    highest[k] = maxBy(full, (d) => d.totals[k]);
+    lowest[k] = minBy(full, (d) => d.totals[k]);
   }
   return {
     start: series[0]?.date ?? "",
@@ -122,13 +159,15 @@ export function periodNutrition(
     targetMetDays,
     highest,
     lowest,
+    coverage,
   };
 }
 
 /**
  * Consecutive *logged* days, counting back from the most recent logged day,
- * on which the nutrient was below target. Unlogged days are skipped, not
- * counted as failures.
+ * on which the nutrient was below target. Unlogged days (and logged days with
+ * no value at all) are skipped, not counted as failures. A partial day is not
+ * evidence either way, so it ends the run.
  */
 export function consecutiveBelowTarget(
   series: DayNutrition[],
@@ -141,6 +180,7 @@ export function consecutiveBelowTarget(
   for (let i = series.length - 1; i >= 0; i--) {
     const d = series[i];
     if (!d.logged || d.totals[key] === null) continue;
+    if (!d.complete[key]) break;
     const g = goalsForDate(goals, d.date);
     const met = targetMet(key, d.totals[key], g ? g[key] : null, calorieTolerancePct);
     if (met === false) {

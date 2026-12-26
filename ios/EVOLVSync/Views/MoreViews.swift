@@ -265,7 +265,7 @@ struct ProfileView: View {
             "dateOfBirth": hasDOB ? dob : nil,
             "ageYears": hasDOB ? nil : (Fmt.parse(age) ?? nil),
             "heightCm": Fmt.parse(height) ?? nil,
-            "primaryGoal": p.primaryGoal?.nilIfBlank ?? "Body recomposition",
+            "primaryGoal": p.primaryGoal?.trimmingCharacters(in: .whitespaces) ?? "",
             "activityLevel": p.activityLevel,
             "fitnessExperience": p.fitnessExperience,
             "workoutPreferences": p.workoutPreferences?.nilIfBlank,

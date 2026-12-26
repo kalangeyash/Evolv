@@ -16,6 +16,8 @@ import { startFresh } from "@/lib/account/bootstrap";
 import { hasUserData, legacyDatabaseExists, readLegacyDatabase } from "@/lib/migration/legacy-indexeddb";
 import { invalidateTables } from "@/lib/sync/query-client";
 import { useSyncStatus } from "@/lib/sync/status";
+import { deviceTodayISO, setAppTimeZone, todayISO } from "@/lib/utils/dates";
+import { useUI } from "@/stores/ui-store";
 import { NotConfiguredView } from "./auth-views";
 import { signOut, useAuth } from "./auth-provider";
 import { BackupNotifier, ThemeSync } from "@/components/providers";
@@ -107,6 +109,25 @@ function AccountGate({ children }: { children: React.ReactNode }) {
     return <Splash label="Loading your data…" />;
   }
   if (profile === null) return <AccountSetup />;
+  return <ProfileTimeZone timezone={profile.timezone}>{children}</ProfileTimeZone>;
+}
+
+/**
+ * Makes the profile's timezone define "today" for every screen (BUG-009). The
+ * zone is set before children render, so no view ever computes the browser's
+ * day first; the selected date follows if it was still the device's today.
+ */
+function ProfileTimeZone({ timezone, children }: { timezone: string; children: React.ReactNode }) {
+  setAppTimeZone(timezone);
+  const selected = useUI((s) => s.selectedDate);
+  const setSelected = useUI((s) => s.setSelectedDate);
+  React.useEffect(() => {
+    const today = todayISO();
+    if (selected === deviceTodayISO() && selected !== today) setSelected(today);
+    // Only on a zone change; later navigation is the user's choice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timezone]);
+  React.useEffect(() => () => void setAppTimeZone(null), []);
   return <>{children}</>;
 }
 

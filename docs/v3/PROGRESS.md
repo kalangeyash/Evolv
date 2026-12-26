@@ -15,21 +15,23 @@ Branch: `feature/v3-platform-evolution`. Statuses: NOT STARTED · INVESTIGATING 
 
 ## Phase 1 — Bug fixes
 
-| ID | Status | Tests | Commit |
+| ID | Status | Tests | Files |
 |---|---|---|---|
-| BUG-001 | IN PROGRESS | v3-regressions.test.ts | |
-| BUG-002 | IN PROGRESS | v3-regressions.test.ts | |
-| BUG-003 | IN PROGRESS | v3-regressions.test.ts | |
-| BUG-004 | IN PROGRESS | v3-regressions.test.ts | |
-| BUG-005 | IN PROGRESS | v3-regressions.test.ts | |
-| BUG-006 | IN PROGRESS | v3-regressions.test.ts | |
-| BUG-007 | IN PROGRESS | v3-regressions.test.ts | |
-| BUG-008 | IN PROGRESS | | |
-| BUG-009 | IN PROGRESS | | |
-| BUG-010 | INVESTIGATING | cloud suite blocked | |
-| BUG-011 | IN PROGRESS | | |
-| BUG-012 | IN PROGRESS | | |
-| BUG-013 | IN PROGRESS | | |
+| BUG-001 | VERIFIED (unit) | `v3-regressions.test.ts` (15 boundary and invalid-input cases) | `analytics/goals.ts` |
+| BUG-002 | VERIFIED (unit) | `v3-regressions.test.ts` (no false surplus; real +15% kept) | `analytics/insights.ts` |
+| BUG-003 | VERIFIED (unit) | `v3-regressions.test.ts` (averages, extremes, adherence, coverage, streak) | `analytics/nutrition.ts`, views |
+| BUG-004 | VERIFIED (unit) | `v3-regressions.test.ts` (reported completeness; trend maintenance) | `analytics/nutrition.ts`, `analytics/energy.ts` |
+| BUG-005 | VERIFIED (unit) | `v3-regressions.test.ts` | `analytics/workouts.ts` |
+| BUG-006 | VERIFIED (unit) | `v3-regressions.test.ts` (`sessionProgression`) | `analytics/workouts.ts` |
+| BUG-007 | VERIFIED (unit) | `v3-regressions.test.ts` (fiber streak, strength) | `analytics/insights.ts` (`clipToToday`) |
+| BUG-008 | IMPLEMENTED: unit VERIFIED; race test written, cloud run **BLOCKED** (no Docker) | `import-ids.test.ts` (8); `persist.cloud.test.ts` race test | `import/persist.ts`, `utils/ids.ts`, `cloud/session.ts`, import view |
+| BUG-009 | VERIFIED (unit, device TZ = Asia/Kolkata and America/New_York) | `utils/dates.test.ts` (9) | `utils/dates.ts`, `auth/app-frame.tsx` |
+| BUG-010 | INVESTIGATED: no defect in code; cloud verification **BLOCKED** | existing `sync.cloud.test.ts` | — |
+| BUG-011 | VERIFIED (unit + Swift core checks) | `core.bundle.test.ts`, `CoreChecks.swift`, `persist.cloud.test.ts` (cloud blocked) | `db/seed.ts`, goals view, `MoreViews.swift` |
+| BUG-012 | VERIFIED (unit) | `json.test.ts` (New York sleep, unknown zone) | `parser/json.ts`, `utils/dates.ts` |
+| BUG-013 | VERIFIED (unit) | covered by BUG-002 tests | `analytics/insights.ts` (`targetLabel`) |
+
+Phase 1 checks: `pnpm typecheck` clean · `pnpm lint` clean · `pnpm test` 232 passed / 8 skipped · `pnpm build:ios-core` regenerated · `swift run evolv-sync-checks` 45 / 45 · `ios/scripts/typecheck-app.sh` OK. The Swift rig fix: the core check rig now sets the user id, as `AppModel.enterApp` does in the app.
 
 ## Phases 2–20
 

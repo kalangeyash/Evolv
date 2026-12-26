@@ -151,7 +151,7 @@ export function OverviewView() {
           }
         />
         <CardBody>
-          {g ? <NutrientProgressList totals={day.totals} targets={g} missing={day.missing} tolerance={tol} /> : null}
+          {g ? <NutrientProgressList totals={day.totals} targets={g} missing={day.missing} complete={day.complete} tolerance={tol} /> : null}
         </CardBody>
       </Card>
     ),
