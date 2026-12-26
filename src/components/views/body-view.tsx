@@ -1,9 +1,10 @@
 "use client";
 import * as React from "react";
+import { BodyTrendCard } from "@/components/v3/body-trend-card";
 import { Pencil, Plus, Ruler, Scale } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 import type { BodyMeasurement, MeasurementKey, WeightEntry } from "@/lib/db/types";
-import { MEASUREMENT_KEYS } from "@/lib/db/types";
+import { MEASUREMENT_KEYS, V3_MEASUREMENT_KEYS } from "@/lib/db/types";
 import { useUI } from "@/stores/ui-store";
 import { useGoals, useMeasurements, useProfile, useWeights } from "@/hooks/use-data";
 import { useAction } from "@/hooks/use-action";
@@ -43,6 +44,11 @@ const weighIns = (n: number) => `${n} weigh-in${n === 1 ? "" : "s"}`;
 const BODY_SAMPLES = ["body_mass", "body_fat_pct", "waist_circumference", "lean_body_mass", "bmi", "height"] as const;
 const unitOf = (k: MeasurementKey) => (k === "bodyFatPct" ? "%" : "cm");
 
+export const V3_MEASUREMENT_LABEL: Record<(typeof V3_MEASUREMENT_KEYS)[number], string> = {
+  neckCm: "Neck", shouldersCm: "Shoulders", armLeftCm: "Left arm", armRightCm: "Right arm",
+  thighLeftCm: "Left thigh", thighRightCm: "Right thigh", calfLeftCm: "Left calf", calfRightCm: "Right calf",
+};
+
 export function BodyView() {
   const date = useUI((s) => s.selectedDate);
   const storedWeights = useWeights();
@@ -76,6 +82,7 @@ export function BodyView() {
           </Button>
         }
       />
+      <BodyTrendCard daily={daily} measurements={measurements} profile={profile} targetKg={g?.targetWeightKg ?? null} />
       <Tabs defaultValue="weight">
         <TabsList className="mb-4">
           <TabsTrigger value="weight">Weight</TabsTrigger>
@@ -365,6 +372,7 @@ function MeasurementDialog({ open, onOpenChange, entry }: { open: boolean; onOpe
     setErr(null);
     const init: Record<string, string> = {};
     for (const k of MEASUREMENT_KEYS) init[k] = numToInput(entry?.[k]);
+    for (const k of V3_MEASUREMENT_KEYS) init[k] = numToInput(entry?.[k] ?? null);
     setV(init);
   }, [open, entry, date]);
   const save = async () => {
@@ -375,7 +383,13 @@ function MeasurementDialog({ open, onOpenChange, entry }: { open: boolean; onOpe
       if (n !== null && !Number.isFinite(n)) return setErr(`${MEASUREMENT_LABEL[k]} must be a number.`);
       out[k] = n;
     }
-    const r = await run(() => (entry ? updateMeasurement(entry.id, { date: d, ...out, note: note || null }) : addMeasurement({ date: d, ...out, note: note || null }).then(() => undefined)), "Measurements saved");
+    const more: Partial<Record<(typeof V3_MEASUREMENT_KEYS)[number], number | null>> = {};
+    for (const k of V3_MEASUREMENT_KEYS) {
+      const n = parseInputNumber(v[k] ?? "");
+      if (n !== null && !Number.isFinite(n)) return setErr(`${V3_MEASUREMENT_LABEL[k]} must be a number.`);
+      more[k] = n;
+    }
+    const r = await run(() => (entry ? updateMeasurement(entry.id, { date: d, ...out, ...more, note: note || null }) : addMeasurement({ date: d, ...out, ...more, note: note || null }).then(() => undefined)), "Measurements saved");
     if (r.ok) onOpenChange(false);
   };
   return (
@@ -391,6 +405,16 @@ function MeasurementDialog({ open, onOpenChange, entry }: { open: boolean; onOpe
                 <Input id={`m-${k}`} inputMode="decimal" placeholder="—" value={v[k] ?? ""} onChange={(e) => setV((p) => ({ ...p, [k]: e.target.value }))} />
               </Field>
             ))}
+            <details className="col-span-2" open={V3_MEASUREMENT_KEYS.some((k) => (v[k] ?? "") !== "")}>
+              <summary className="cursor-pointer text-[13px] font-medium">More measurements (neck, shoulders, left and right)</summary>
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                {V3_MEASUREMENT_KEYS.map((k) => (
+                  <Field key={k} label={`${V3_MEASUREMENT_LABEL[k]} (cm)`} htmlFor={`m-${k}`}>
+                    <Input id={`m-${k}`} inputMode="decimal" placeholder="—" value={v[k] ?? ""} onChange={(e) => setV((p) => ({ ...p, [k]: e.target.value }))} />
+                  </Field>
+                ))}
+              </div>
+            </details>
             <Field label="Note" htmlFor="m-note" className="col-span-2">
               <Input id="m-note" value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>

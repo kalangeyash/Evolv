@@ -125,7 +125,8 @@ test("offline: the app shell loads from the service worker and explains that dat
 });
 
 test("no horizontal overflow on mobile, with and without data", async ({ page }, info) => {
-  test.skip(info.project.name !== "mobile" && info.project.name !== "iphone");
+  test.skip(!["mobile", "iphone", "iphone-small", "iphone-320", "tablet"].includes(info.project.name));
+  test.setTimeout(120_000);
   const check = async () => {
   for (const r of ROUTES) {
     await page.goto(r);

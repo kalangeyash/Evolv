@@ -51,7 +51,7 @@ export function AssistantView() {
       {!turns.length ? (
         <Card><CardBody>
           <p className="text-[13px] text-muted">Try:</p>
-          <div className="mt-2 flex flex-wrap gap-2">{EXAMPLES.map((e) => <Button key={e} size="sm" variant="outline" onClick={() => ask(e)}>{e}</Button>)}</div>
+          <div className="mt-2 flex flex-wrap gap-2">{EXAMPLES.map((e) => <Button key={e} size="sm" variant="outline" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left" onClick={() => ask(e)}>{e}</Button>)}</div>
         </CardBody></Card>
       ) : null}
       <ol className="space-y-4" aria-live="polite">

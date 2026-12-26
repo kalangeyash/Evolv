@@ -2,10 +2,10 @@
 import * as React from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useFoodRange, useProfile } from "@/hooks/use-data";
-import { useFoodLibrary, usePersonalData, useRecipes, useRecipeVersions } from "@/hooks/use-v3";
+import { useFoodLibrary, useMealTemplates, usePersonalData, useRecipes, useRecipeVersions } from "@/hooks/use-v3";
 import { useAction } from "@/hooks/use-action";
 import { addFoodEntry } from "@/lib/db/repos";
-import { saveRecipeVersion, saveUserFood } from "@/lib/db/repos-v3";
+import { deleteMealTemplate, saveMealTemplate, saveRecipeVersion, saveUserFood } from "@/lib/db/repos-v3";
 import { buildCatalog, candidates } from "@/lib/nutrition/catalog";
 import { nutrientsFor, sumProfiles, isComplete } from "@/lib/nutrition/math";
 import { parseMealText, type ParsedMealItem } from "@/lib/nutrition/parse-meal";
@@ -15,7 +15,8 @@ import { computeRecipe, ingredientFrom, validateRecipe, type CookingMethod, type
 import { searchFoods } from "@/lib/nutrition/search";
 import { resolveGrams, portionSourceLabel } from "@/lib/nutrition/units";
 import { EXTENDED_NUTRIENTS, NUTRIENT_INFO, emptyProfile, type ExtNutrientKey, type Food, type NutrientProfile } from "@/lib/nutrition/types";
-import { MEAL_CATEGORIES, type MealCategory, type NutrientKey, type RecipeRecord } from "@/lib/db/types";
+import { MEAL_CATEGORIES, type FoodEntry, type MealCategory, type MealTemplate, type NutrientKey, type RecipeRecord } from "@/lib/db/types";
+import { copyableFood, recentMeals } from "@/lib/nutrition/history";
 import { MEAL_LABELS, fmt } from "@/lib/utils/format";
 import { shiftDate, todayISO } from "@/lib/utils/dates";
 import { PageHeader } from "@/components/layout/page-header";
@@ -50,8 +51,9 @@ export function FoodsView() {
       <PageHeader title="Foods" description="Type a meal in plain words, search the food database, get suggestions that fit what's left today, and build your own recipes. Everything runs on this device. No AI service is used." />
       {!cat ? <SkeletonPage /> : (
         <Tabs defaultValue="log">
-          <TabsList><TabsTrigger value="log">Log a meal</TabsTrigger><TabsTrigger value="search">Find food</TabsTrigger><TabsTrigger value="suggest">What can I eat?</TabsTrigger><TabsTrigger value="recipes">Recipes</TabsTrigger><TabsTrigger value="custom">Add a food</TabsTrigger></TabsList>
+          <TabsList><TabsTrigger value="log">Log a meal</TabsTrigger><TabsTrigger value="quick">Quick log</TabsTrigger><TabsTrigger value="search">Find food</TabsTrigger><TabsTrigger value="suggest">What can I eat?</TabsTrigger><TabsTrigger value="recipes">Recipes</TabsTrigger><TabsTrigger value="custom">Add a food</TabsTrigger></TabsList>
           <TabsContent value="log" className="mt-4"><MealLogger foods={cat.foods} /></TabsContent>
+          <TabsContent value="quick" className="mt-4"><QuickLog entries={cat.entries} /></TabsContent>
           <TabsContent value="search" className="mt-4"><FoodSearch foods={cat.foods} /></TabsContent>
           <TabsContent value="suggest" className="mt-4"><Suggest cands={cat.candidates} /></TabsContent>
           <TabsContent value="recipes" className="mt-4"><Recipes foods={cat.foods} recipes={cat.recipes} /></TabsContent>
@@ -73,6 +75,7 @@ function MealLogger({ foods }: { foods: Food[] }) {
   const [meal, setMeal] = React.useState<MealCategory>("lunch");
   const [confirmed, setConfirmed] = React.useState(false);
   const [date, setDate] = React.useState(todayISO());
+  const [tplName, setTplName] = React.useState("");
 
   const parse = () => {
     const p = parseMealText(text, foods);
@@ -137,7 +140,14 @@ function MealLogger({ foods }: { foods: Food[] }) {
             <p className="text-[13.5px] font-medium">Total: {fmt(sum.totals.calories, { decimals: 0 })} kcal · {fmt(sum.totals.protein, { decimals: 1 })} g protein · {fmt(sum.totals.carbs, { decimals: 1 })} g carbs · {fmt(sum.totals.fat, { decimals: 1 })} g fat</p>
             {missing ? <Callout tone="warn">{missing} item{missing === 1 ? " still needs" : "s still need"} a food and an amount.</Callout> : null}
             {estimates ? <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I&apos;ve checked the estimated portions. Save them marked as approximate.</label> : null}
-            <Button variant="primary" disabled={busy || !ready.length || missing > 0 || (estimates && !confirmed)} onClick={save}>Save to journal</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" disabled={busy || !ready.length || missing > 0 || (estimates && !confirmed)} onClick={save}>Save to journal</Button>
+              <Input aria-label="Template name" className="w-48" placeholder="Template name" value={tplName} onChange={(e) => setTplName(e.target.value)} />
+              <Button variant="outline" disabled={busy || !ready.length || missing > 0 || !tplName.trim()} onClick={async () => {
+                const r = await run(() => saveMealTemplate({ name: tplName, mealCategory: meal, items: ready.map((x) => ({ name: x.food!.name, foodId: x.food!.id, grams: Math.round(x.grams!), nutrients: nutrientsFor(x.food!, x.grams!) })) }), "Saved as a template (see Quick log).");
+                if (r.ok) setTplName("");
+              }}>Save as template</Button>
+            </div>
           </CardBody>
         </Card>
       ) : null}
@@ -329,5 +339,60 @@ function CustomFood() {
         </div>
         <Button variant="primary" disabled={busy || !name.trim() || per.calories === null || !scale} onClick={save}>Save food</Button>
       </CardBody></Card>
+  );
+}
+
+/* ----------------------------------------------------------- quick log */
+
+const approx = (e: FoodEntry) => e.approximateFields.filter((f): f is NutrientKey => (V2_KEYS as string[]).includes(f));
+
+function templateValues(t: MealTemplate): { values: Record<NutrientKey, number | null>; partial: NutrientKey[] } {
+  const sum = sumProfiles(t.items.map((i) => i.nutrients));
+  const values = Object.fromEntries(V2_KEYS.map((k) => [k, isComplete(sum, k) && sum.totals[k] !== null ? Math.round(sum.totals[k]! * 10) / 10 : null])) as Record<NutrientKey, number | null>;
+  return { values, partial: V2_KEYS.filter((k) => !isComplete(sum, k) && sum.coverage[k].known > 0) };
+}
+
+function QuickLog({ entries }: { entries: FoodEntry[] }) {
+  const templates = useMealTemplates();
+  const { run, busy } = useAction();
+  const today = todayISO();
+  const yesterday = shiftDate(today, -1);
+  const yEntries = entries.filter((e) => e.date === yesterday).sort((a, b) => a.order - b.order);
+  const recent = recentMeals(entries.filter((e) => e.date < today && e.date >= shiftDate(today, -60)), 12);
+  if (!templates) return <SkeletonPage />;
+  const logAgain = (e: FoodEntry) => run(() => addFoodEntry({ ...copyableFood(e), date: today }, { approximateFields: approx(e) }), `${e.mealName} added to today.`);
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card><CardHeader title="Repeat yesterday" description={yEntries.length ? `${yEntries.length} entr${yEntries.length === 1 ? "y" : "ies"}, ${fmt(yEntries.reduce((a, e) => a + (e.calories ?? 0), 0))} kcal known` : "Nothing logged yesterday."} />
+        <CardBody className="space-y-2 text-[13px]">
+          {yEntries.length ? <ul className="text-muted">{yEntries.map((e) => <li key={e.id}>{e.mealName}</li>)}</ul> : null}
+          <Button variant="primary" disabled={busy || !yEntries.length} onClick={() => run(async () => { for (const e of yEntries) await addFoodEntry({ ...copyableFood(e), date: today }, { approximateFields: approx(e) }); }, "Yesterday's meals copied to today.")}>Copy all to today</Button>
+        </CardBody></Card>
+      <Card><CardHeader title="Templates" description="Saved from “Log a meal”. Logging one adds a single journal entry with the summed values." />
+        <CardBody className="space-y-2 text-[13px]">
+          {templates.length ? templates.map((t) => {
+            const { values, partial } = templateValues(t);
+            return (
+              <div key={t.id} className="flex flex-wrap items-center gap-2 border-b border-line/50 pb-2">
+                <div className="min-w-0 flex-1"><p className="font-medium">{t.name}</p><p className="text-muted">{t.items.length} items · {values.calories === null ? "calories incomplete" : `${fmt(values.calories)} kcal`}{values.protein !== null ? ` · ${fmt(values.protein, { decimals: 1 })} g protein` : ""}</p></div>
+                <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => addFoodEntry({
+                  date: today, time: null, mealCategory: t.mealCategory ?? "other", mealLabel: MEAL_LABELS[t.mealCategory ?? "other"], mealName: t.name, description: t.items.map((i) => `${i.grams ?? "?"} g ${i.name}`).join("; "),
+                  quantity: null, brand: null, foodScore: null, foodScoreScale: null, notes: partial.length ? `Left blank because not every item has a value: ${partial.join(", ")}.` : null, ...values,
+                }), `${t.name} added to today.`)}>Log today</Button>
+                <Button size="icon" variant="ghost" aria-label={`Delete template ${t.name}`} onClick={() => { if (confirm(`Delete template “${t.name}”?`)) void run(() => deleteMealTemplate(t.id), "Template deleted."); }}><Trash2 /></Button>
+              </div>
+            );
+          }) : <p className="text-muted">No templates yet.</p>}
+        </CardBody></Card>
+      <Card className="lg:col-span-2"><CardHeader title="Recent meals" description="Distinct meals from the last 60 days, newest first. Logging copies the values as they were saved." />
+        <CardBody>
+          {recent.length ? <ul className="divide-y divide-line/50 text-[13px]">{recent.map((e) => (
+            <li key={e.id} className="flex flex-wrap items-center gap-2 py-1.5">
+              <div className="min-w-0 flex-1"><p className="font-medium">{e.mealName}</p><p className="text-muted">{e.date} · {e.calories === null ? "calories unknown" : `${fmt(e.calories)} kcal`}{e.protein !== null ? ` · ${fmt(e.protein, { decimals: 1 })} g protein` : ""}</p></div>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => logAgain(e)}>Log today</Button>
+            </li>
+          ))}</ul> : <p className="text-[13px] text-muted">Meals you log will appear here.</p>}
+        </CardBody></Card>
+    </div>
   );
 }

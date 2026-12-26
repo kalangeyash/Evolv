@@ -29,7 +29,7 @@ export function MaintenanceCard() {
     <Card>
       <CardHeader title="Maintenance estimate" description={`From your logged intake and weight trend, ${formatDay(obs.window.start, "d MMM")} – ${formatDay(obs.window.end, "d MMM")}.`} />
       <CardBody className="space-y-3 text-[13px]">
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div><p className="text-muted">You use</p><p className="text-[18px] font-semibold tabular-nums">{data.maintenanceInUse === null ? "—" : `${fmt(data.maintenanceInUse)} kcal`}</p></div>
           <div><p className="text-muted">Your data suggests</p><p className="text-[18px] font-semibold tabular-nums">{obs.kcal === null ? "—" : `${fmt(obs.kcal)} kcal`}</p>{obs.low !== null ? <p className="text-muted">{fmt(obs.low)}–{fmt(obs.high)}</p> : null}</div>
           <div><p className="text-muted">Difference</p><p className="text-[18px] font-semibold tabular-nums">{s.change === null ? "—" : `${s.change > 0 ? "+" : ""}${fmt(s.change)}`}</p><Badge tone={obs.confidence === "high" ? "good" : obs.confidence === "medium" ? "accent" : "warn"}>{obs.confidence} confidence</Badge></div>

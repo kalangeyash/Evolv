@@ -24,6 +24,7 @@ import type {
   WorkoutSession,
   WorkoutSet,
 } from "./types";
+import { V3_MEASUREMENT_KEYS } from "./types";
 import { newId, nowIso } from "@/lib/utils/ids";
 import { isISODate } from "@/lib/utils/dates";
 import { ValidationError } from "@/lib/cloud/errors";
@@ -369,7 +370,7 @@ export type MeasurementInput = Omit<BodyMeasurement, "id" | "createdAt" | "updat
 
 function validateMeasurement(m: Partial<MeasurementInput>) {
   if (m.date) assertDate(m.date);
-  for (const k of ["waistCm", "chestCm", "armCm", "thighCm", "hipCm"] as const) {
+  for (const k of ["waistCm", "chestCm", "armCm", "thighCm", "hipCm", ...V3_MEASUREMENT_KEYS] as const) {
     const v = m[k];
     if (v != null && (v < 10 || v > 300)) throw new ValidationError(`${k} must be between 10 and 300 cm.`);
   }
@@ -381,7 +382,7 @@ function validateMeasurement(m: Partial<MeasurementInput>) {
 
 export async function addMeasurement(m: MeasurementInput) {
   validateMeasurement(m);
-  const values = [m.waistCm, m.chestCm, m.armCm, m.thighCm, m.hipCm, m.bodyFatPct];
+  const values = [m.waistCm, m.chestCm, m.armCm, m.thighCm, m.hipCm, m.bodyFatPct, ...V3_MEASUREMENT_KEYS.map((k) => m[k])];
   if (values.every((v) => v == null)) {
     throw new ValidationError("Enter at least one measurement.");
   }

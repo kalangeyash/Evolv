@@ -9,11 +9,12 @@ import { saveLiveWorkout, saveWorkoutPlan } from "@/lib/db/repos-v3";
 import { EXERCISE_LIBRARY, exerciseById, matchExercise, MUSCLE_GROUP_OF, type ExerciseGuide } from "@/lib/training/library";
 import { draftKey, elapsedMs, reduce, restRemainingSec, restoreDraft, serializeDraft, startWorkout, type LiveAction, type LiveWorkout } from "@/lib/training/live";
 import { suggestNext, type ExerciseSessionLog, type Prescription } from "@/lib/training/overload";
+import { deloadSignal, personalRecords, plannedVersusCompleted, pushPullBalance, weeklySetsByMuscle } from "@/lib/training/analytics";
 import { planWorkouts, type PlannerInput, type PlannedExercise, type TrainingFocus } from "@/lib/training/planner";
 import { EQUIPMENT, type Equipment, type ExperienceLevel } from "@/lib/profile/profile";
 import type { WorkoutExercise, WorkoutSession, WorkoutSet } from "@/lib/db/types";
 import { newId } from "@/lib/utils/ids";
-import { todayISO } from "@/lib/utils/dates";
+import { shiftDate, todayISO } from "@/lib/utils/dates";
 import { normalizeText } from "@/lib/nutrition/search";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -28,10 +29,11 @@ export function TrainingView() {
     <div className="space-y-5">
       <PageHeader title="Trainer" description="Plan, log live and progress. Suggestions follow double progression from your own logged sets and never raise the load just because a workout was completed." />
       <Tabs defaultValue="live">
-        <TabsList><TabsTrigger value="live">Live workout</TabsTrigger><TabsTrigger value="plan">Planner</TabsTrigger><TabsTrigger value="library">Exercise library</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="live">Live workout</TabsTrigger><TabsTrigger value="plan">Planner</TabsTrigger><TabsTrigger value="library">Exercise library</TabsTrigger><TabsTrigger value="progress">Progress</TabsTrigger></TabsList>
         <TabsContent value="live" className="mt-4"><LiveWorkoutPanel /></TabsContent>
         <TabsContent value="plan" className="mt-4"><PlannerPanel /></TabsContent>
         <TabsContent value="library" className="mt-4"><LibraryPanel /></TabsContent>
+        <TabsContent value="progress" className="mt-4"><ProgressPanel /></TabsContent>
       </Tabs>
     </div>
   );
@@ -285,3 +287,49 @@ const Section = ({ t, xs, ordered }: { t: string; xs: string[]; ordered?: boolea
   const L = ordered ? "ol" : "ul";
   return <div><p className="font-medium">{t}</p><L className={`${ordered ? "list-decimal" : "list-disc"} pl-5`}>{xs.map((x) => <li key={x}>{x}</li>)}</L></div>;
 };
+
+/* ------------------------------------------------------------ progress */
+
+function ProgressPanel() {
+  const w = useWorkoutData();
+  const plans = useWorkoutPlans();
+  const [lift, setLift] = React.useState<string>("");
+  if (!w || !plans) return <SkeletonPage />;
+  const today = todayISO();
+  const start28 = shiftDate(today, -27);
+  const recentSessions = w.sessions.filter((s) => s.date >= start28 && s.date <= today);
+  const recentIds = new Set(recentSessions.map((s) => s.id));
+  const recentSets = w.sets.filter((s) => recentIds.has(s.sessionId));
+  const weeks = weeklySetsByMuscle(w.sessions, w.exercises, w.sets).filter((x) => x.week >= shiftDate(today, -27));
+  const muscles = [...new Set(weeks.flatMap((x) => Object.keys(x.sets)))].sort();
+  const balance = pushPullBalance(w.exercises, recentSets);
+  const deload = deloadSignal(w.sessions, w.exercises, w.sets, today);
+  const active = plans.find((p) => p.active);
+  const planned = active ? plannedVersusCompleted([...new Set(active.days.flatMap((d) => (d.weekday === null ? [] : [d.weekday as number])))], w.sessions, start28, today) : null;
+  const names = [...new Set(w.exercises.map((e) => matchExercise(e.name)?.name ?? e.name))].sort();
+  const chosen = lift || names[0] || "";
+  const prs = chosen ? personalRecords(chosen, w.sessions, w.exercises, w.sets) : [];
+  if (!w.sessions.length) return <p className="text-[13px] text-muted">No workouts yet. Finish a live workout or log one under Training to see progress here.</p>;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card><CardHeader title="Working sets per muscle" description="Last 4 weeks, Monday weeks. Primary muscle = 1 set, secondary = ½. Only exercises EVOLV recognises are mapped." />
+        <CardBody className="overflow-x-auto">
+          {muscles.length ? (
+            <table className="w-full text-[12.5px]"><thead><tr className="text-left text-muted"><th className="font-normal">Muscle</th>{weeks.map((x) => <th key={x.week} className="text-right font-normal">{x.week.slice(5)}</th>)}</tr></thead>
+              <tbody>{muscles.map((m) => <tr key={m} className="border-t border-line/50"><td className="py-0.5">{m}</td>{weeks.map((x) => <td key={x.week} className="py-0.5 text-right tabular-nums">{x.sets[m as keyof typeof x.sets] ?? 0}</td>)}</tr>)}</tbody></table>
+          ) : <p className="text-muted">No recognised exercises in the last 4 weeks.</p>}
+        </CardBody></Card>
+      <Card><CardHeader title="Balance and load" />
+        <CardBody className="space-y-2 text-[13.5px]">
+          <p><span className="font-medium">Push / pull, last 4 weeks:</span> {balance.push} / {balance.pull} sets{balance.ratio !== null ? ` (ratio ${balance.ratio})` : ""}. <span className="text-muted">{balance.note}</span></p>
+          <p><span className="font-medium">Lighter week:</span> {deload.suggest ? <Badge tone="warn">worth considering</Badge> : <Badge tone="neutral">not indicated</Badge>} <span className="text-muted">{deload.reason}</span></p>
+          {planned ? <p><span className="font-medium">Planned vs done (4 weeks):</span> {planned.completed} of {planned.planned} planned sessions{planned.rate !== null ? ` (${planned.rate}%)` : ""}.</p> : <p className="text-muted">Save a plan in the Planner tab to compare planned and completed sessions.</p>}
+        </CardBody></Card>
+      <Card className="lg:col-span-2"><CardHeader title="Personal records" description="A record is a set that beats every earlier one: estimated 1RM (Epley, 1–10 reps), heaviest weight, or more reps at a weight already lifted."
+        action={<Select aria-label="Exercise" className="h-8 w-auto" value={chosen} onChange={(e) => setLift(e.target.value)}>{names.map((n) => <option key={n} value={n}>{n}</option>)}</Select>} />
+        <CardBody>
+          {prs.length ? <ul className="divide-y divide-line/50 text-[13px]">{[...prs].reverse().slice(0, 15).map((r, i) => <li key={i} className="flex justify-between gap-2 py-1"><span>{r.detail}{r.previous !== null ? <span className="text-muted"> (was {r.previous})</span> : null}</span><span className="text-muted">{r.date}</span></li>)}</ul> : <p className="text-[13px] text-muted">No sets with weight and reps for this exercise yet.</p>}
+        </CardBody></Card>
+    </div>
+  );
+}

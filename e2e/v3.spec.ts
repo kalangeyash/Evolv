@@ -241,3 +241,50 @@ test("backup from one account restores into a clean account with the same record
   await page.goto("habits/");
   await expect(page.getByText("Walk after lunch")).toBeVisible();
 });
+
+test("quick log: save a meal as a template, then log it and repeat a recent meal", async ({ page }) => {
+  await page.goto("foods/");
+  await page.getByLabel("What did you eat?").fill("150g cooked rice");
+  await page.getByRole("button", { name: "Read meal" }).click();
+  await page.getByLabel("Template name").fill("Rice bowl");
+  await page.getByRole("button", { name: "Save as template" }).click();
+  await expect(page.getByText("Saved as a template (see Quick log).")).toBeVisible();
+  await page.getByRole("tab", { name: "Quick log" }).click();
+  await expect(page.getByText("Rice bowl")).toBeVisible();
+  await expect(page.getByText(/195 kcal/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Log today" }).first().click();
+  await expect(page.getByText("Rice bowl added to today.")).toBeVisible();
+  await page.goto("journal/");
+  await expect(page.getByText("Rice bowl").first()).toBeVisible();
+});
+
+test("body: left/right measurements and the trend card", async ({ page }) => {
+  await page.goto("body/");
+  await expect(page.getByText("Trend and outlook")).toBeVisible();
+  await expect(page.getByText(/Needs at least 4 weigh-ins/)).toBeVisible();
+  await page.getByRole("tab", { name: "Measurements" }).click();
+  await page.getByRole("button", { name: /Add measurements|Log measurements/ }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("More measurements (neck, shoulders, left and right)").click();
+  await dialog.getByLabel("Left arm (cm)").fill("35");
+  await dialog.getByLabel("Right arm (cm)").fill("36");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Measurements saved")).toBeVisible();
+  await expect(page.getByText(/Arms: 1 cm \(2\.78%\) larger on the right/)).toBeVisible();
+});
+
+test("trainer progress shows records after a saved workout", async ({ page }) => {
+  await page.goto("trainer/");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByLabel("Add an exercise").fill("squat");
+  await page.getByRole("button", { name: /Back squat|Squat/i }).first().click();
+  await page.getByRole("button", { name: "Add set" }).click();
+  await page.getByLabel("Set 1 kg").fill("80");
+  await page.getByLabel("Set 1 reps").fill("5");
+  await page.getByRole("button", { name: "Complete set 1" }).click();
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Finish and save" }).click();
+  await expect(page.getByText("Workout saved.")).toBeVisible();
+  await page.getByRole("tab", { name: "Progress" }).click();
+  await expect(page.getByText(/Heaviest set 80 kg/)).toBeVisible();
+});
