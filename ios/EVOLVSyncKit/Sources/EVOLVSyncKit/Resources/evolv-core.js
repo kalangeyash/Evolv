@@ -4037,7 +4037,7 @@ async getSession() {
 		});
 		return last ? last.order + 1 : 0;
 	}
-	async function addFoodEntry(input) {
+	async function addFoodEntry(input, opts = {}) {
 		validateFood(input);
 		const now = nowIso();
 		const id = newId("food");
@@ -4047,7 +4047,7 @@ async getSession() {
 			id,
 			order,
 			entryNumber: null,
-			approximateFields: [],
+			approximateFields: opts.approximateFields ?? [],
 			source: "manual",
 			importId: null,
 			corrected: false,

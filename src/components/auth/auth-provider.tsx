@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { clearLocalAccountData } from "@/lib/offline/local-data";
 import type { Session, User } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -72,6 +73,12 @@ export const useAuth = () => React.useContext(AuthContext);
 
 /** Sign out this device, or every device signed in to the account. */
 export async function signOut(scope: "local" | "global" = "local") {
+  const { data } = await getSupabase().auth.getSession();
+  const uid = data.session?.user.id ?? null;
+  // V3 keeps a workout draft and queued offline edits on the device; remove
+  // this account's copy so the next person to sign in here cannot see it.
+  // Done first: the sign-out event redirects to /login and may end this task.
+  if (uid) await clearLocalAccountData(uid);
   await getSupabase().auth.signOut({ scope });
 }
 

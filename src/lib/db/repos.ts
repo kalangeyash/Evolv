@@ -16,6 +16,7 @@ import type {
   GoalTargets,
   GoalVersion,
   ISODate,
+  NutrientKey,
   NutrientValues,
   UserProfile,
   WeightEntry,
@@ -172,7 +173,7 @@ async function nextFoodOrder(date: ISODate): Promise<number> {
   return last ? last.order + 1 : 0;
 }
 
-export async function addFoodEntry(input: FoodInput): Promise<string> {
+export async function addFoodEntry(input: FoodInput, opts: { approximateFields?: NutrientKey[] } = {}): Promise<string> {
   validateFood(input);
   const now = nowIso();
   const id = newId("food");
@@ -183,7 +184,7 @@ export async function addFoodEntry(input: FoodInput): Promise<string> {
       id,
       order,
       entryNumber: null,
-      approximateFields: [],
+      approximateFields: opts.approximateFields ?? [],
       source: "manual",
       importId: null,
       corrected: false,

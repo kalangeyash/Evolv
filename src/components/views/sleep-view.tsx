@@ -72,7 +72,7 @@ export function SleepView() {
   return (
     <div>
       <PageHeader
-        title="Sleep & Recovery"
+        title="Sleep & Wellness"
         description="From Apple Health, synced by the EVOLV iPhone app. Nights without sleep data are gaps, never zero hours."
         actions={<Segmented label="Range" value={days} onChange={setDays} options={[{ value: 7, label: "7 days" }, { value: 30, label: "30 days" }, { value: 90, label: "90 days" }]} />}
       />

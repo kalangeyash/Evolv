@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createUser, signIn, signInFresh } from "./auth";
 
 const REPORT = readFileSync("src/test/fixtures/report-2026-11-25.md", "utf8");
-const ROUTES = ["", "journal/", "import/", "nutrition/", "activity/", "workouts/", "body/", "progress/", "calendar/", "reports/", "goals/", "profile/", "settings/", "data/", "account/", "sleep/", "integrations/"];
+const ROUTES = ["", "journal/", "import/", "nutrition/", "activity/", "workouts/", "body/", "progress/", "calendar/", "reports/", "goals/", "profile/", "settings/", "data/", "account/", "sleep/", "integrations/", "today/", "assistant/", "insights/", "simulator/", "recovery/", "trainer/", "foods/", "habits/"];
 
 // Every test starts with its own new account, signed in, with defaults.
 test.beforeEach(async ({ page }, info) => {

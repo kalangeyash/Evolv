@@ -1,0 +1,287 @@
+"use client";
+import * as React from "react";
+import { Check, Pause, Play, Plus, Trash2, Repeat } from "lucide-react";
+import { useAuth } from "@/components/auth/auth-provider";
+import { useProfile, useWorkoutData } from "@/hooks/use-data";
+import { useWorkoutPlans } from "@/hooks/use-v3";
+import { useAction } from "@/hooks/use-action";
+import { saveLiveWorkout, saveWorkoutPlan } from "@/lib/db/repos-v3";
+import { EXERCISE_LIBRARY, exerciseById, matchExercise, MUSCLE_GROUP_OF, type ExerciseGuide } from "@/lib/training/library";
+import { draftKey, elapsedMs, reduce, restRemainingSec, restoreDraft, serializeDraft, startWorkout, type LiveAction, type LiveWorkout } from "@/lib/training/live";
+import { suggestNext, type ExerciseSessionLog, type Prescription } from "@/lib/training/overload";
+import { planWorkouts, type PlannerInput, type PlannedExercise, type TrainingFocus } from "@/lib/training/planner";
+import { EQUIPMENT, type Equipment, type ExperienceLevel } from "@/lib/profile/profile";
+import type { WorkoutExercise, WorkoutSession, WorkoutSet } from "@/lib/db/types";
+import { newId } from "@/lib/utils/ids";
+import { todayISO } from "@/lib/utils/dates";
+import { normalizeText } from "@/lib/nutrition/search";
+import { PageHeader } from "@/components/layout/page-header";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Callout, SkeletonPage } from "@/components/ui/feedback";
+import { Field, Input, Select, parseInputNumber, numToInput } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+export function TrainingView() {
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Trainer" description="Plan, log live and progress. Suggestions follow double progression from your own logged sets and never raise the load just because a workout was completed." />
+      <Tabs defaultValue="live">
+        <TabsList><TabsTrigger value="live">Live workout</TabsTrigger><TabsTrigger value="plan">Planner</TabsTrigger><TabsTrigger value="library">Exercise library</TabsTrigger></TabsList>
+        <TabsContent value="live" className="mt-4"><LiveWorkoutPanel /></TabsContent>
+        <TabsContent value="plan" className="mt-4"><PlannerPanel /></TabsContent>
+        <TabsContent value="library" className="mt-4"><LibraryPanel /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------- live */
+
+function historyFor(name: string, w: { sessions: WorkoutSession[]; exercises: WorkoutExercise[]; sets: WorkoutSet[] }): ExerciseSessionLog[] {
+  const id = matchExercise(name)?.id;
+  const same = (n: string) => (id ? matchExercise(n)?.id === id : normalizeText(n) === normalizeText(name));
+  const dateOf = new Map(w.sessions.map((s) => [s.id, s.date]));
+  return w.exercises.filter((e) => same(e.name) && dateOf.has(e.sessionId)).map((e) => ({
+    date: dateOf.get(e.sessionId)!,
+    discomfort: !!e.discomfort,
+    sets: w.sets.filter((s) => s.workoutExerciseId === e.id).map((s) => ({ kind: s.kind ?? "working", reps: s.reps, weightKg: s.weightKg, rpe: s.rpe ?? null, rir: s.rir ?? null, completed: true })),
+  }));
+}
+
+function useNow(active: boolean) {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+const mmss = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+function LiveWorkoutPanel() {
+  const { user } = useAuth();
+  const workouts = useWorkoutData();
+  const plans = useWorkoutPlans();
+  const { run, busy } = useAction();
+  const uid = user?.id ?? null;
+  const [w, setW] = React.useState<LiveWorkout | null>(null);
+  const [loaded, setLoaded] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const now = useNow(!!w && w.status !== "finished");
+
+  // Crash recovery: restore this account's draft on mount.
+  React.useEffect(() => {
+    if (!uid) return;
+    setW(restoreDraft(localStorage.getItem(draftKey(uid)), uid));
+    setLoaded(true);
+  }, [uid]);
+  // Auto-save after every change.
+  React.useEffect(() => {
+    if (!uid || !loaded) return;
+    if (w) localStorage.setItem(draftKey(uid), serializeDraft(w));
+    else localStorage.removeItem(draftKey(uid));
+  }, [w, uid, loaded]);
+  // Warn before leaving with an unsaved workout.
+  React.useEffect(() => {
+    if (!w) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [w]);
+
+  if (!uid || !workouts || !plans || !loaded) return <SkeletonPage />;
+  const dispatch = (a: LiveAction) => {
+    try { setW((cur) => (cur ? reduce(cur, a, Date.now()) : cur)); setError(null); } catch (e) { setError(e instanceof Error ? e.message : "Could not update the workout."); }
+  };
+  const active = plans.find((p) => p.active);
+
+  if (!w) {
+    return <StartPanel planDays={active?.days ?? []} onStart={(name, exs) => setW(startWorkout({
+      id: newId(), userId: uid, name, date: todayISO(), now: Date.now(),
+      exercises: exs.map((e) => ({ uid: newId(), exerciseId: null, name: e.name, muscleGroup: groupOf(e.name), notes: "", supersetGroup: null, discomfort: false, substitutedFrom: null, sets: [] })),
+    }))} />;
+  }
+
+  const rest = restRemainingSec(w, now);
+  const plannedRx = (name: string): Prescription => {
+    const p = active?.days.flatMap((d) => d.exercises).find((x) => normalizeText(x.name) === normalizeText(name));
+    return { sets: p?.sets ?? 3, repMin: p?.repMin ?? 8, repMax: p?.repMax ?? 12, incrementKg: matchExercise(name)?.incrementKg ?? 2.5 };
+  };
+
+  return (
+    <div className="space-y-3 pb-24">
+      <Card>
+        <CardBody className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1"><p className="truncate font-semibold">{w.name}</p><p className="text-[13px] text-muted" aria-live="off">{w.status === "paused" ? "Paused" : "Active"} · {mmss(elapsedMs(w, now))}</p></div>
+          {rest > 0 ? <Badge tone="accent" aria-live="polite">Rest {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, "0")}</Badge> : null}
+          {rest > 0 ? <Button size="sm" variant="ghost" onClick={() => dispatch({ type: "clear-rest" })}>Skip rest</Button> : null}
+          {w.status === "paused"
+            ? <Button size="sm" onClick={() => dispatch({ type: "resume" })}><Play />Resume</Button>
+            : <Button size="sm" onClick={() => dispatch({ type: "pause" })}><Pause />Pause</Button>}
+        </CardBody>
+      </Card>
+      {error ? <Callout tone="bad">{error}</Callout> : null}
+      {w.exercises.map((e) => {
+        const s = suggestNext(historyFor(e.name, workouts), plannedRx(e.name), w.date);
+        const guide = matchExercise(e.name);
+        return (
+          <Card key={e.uid}>
+            <CardHeader title={e.name} description={e.substitutedFrom ? `Instead of ${e.substitutedFrom}` : guide ? `${guide.primary.join(", ")}` : undefined}
+              action={<Button size="icon" variant="ghost" aria-label={`Remove ${e.name}`} onClick={() => dispatch({ type: "remove-exercise", exercise: e.uid })}><Trash2 /></Button>} />
+            <CardBody className="space-y-2">
+              <p className="rounded-[8px] bg-surface-2 px-2.5 py-1.5 text-[12.5px] text-muted"><span className="font-medium text-text">Next: </span>{s.weightKg !== null ? `${s.weightKg} kg × ${s.targetReps.join("/")}. ` : ""}{s.reasons.join(" ")}</p>
+              {e.sets.map((set, i) => (
+                <div key={set.uid} className="grid grid-cols-[2.2rem_5.2rem_1fr_1fr_1fr_2.75rem] items-center gap-1.5">
+                  <span className="text-center text-[12px] text-muted">{set.kind === "warm-up" ? "W" : set.kind === "drop" ? "D" : i + 1}</span>
+                  <Select aria-label={`Set ${i + 1} type`} value={set.kind} onChange={(ev) => dispatch({ type: "update-set", exercise: e.uid, set: set.uid, patch: { kind: ev.target.value as "warm-up" | "working" | "drop" } })}>
+                    <option value="working">Working</option><option value="warm-up">Warm-up</option><option value="drop">Drop</option>
+                  </Select>
+                  <Input aria-label={`Set ${i + 1} kg`} inputMode="decimal" placeholder="kg" value={numToInput(set.weightKg)} onChange={(ev) => dispatch({ type: "update-set", exercise: e.uid, set: set.uid, patch: { weightKg: parseInputNumber(ev.target.value) } })} />
+                  <Input aria-label={`Set ${i + 1} reps`} inputMode="numeric" placeholder="reps" value={numToInput(set.reps)} onChange={(ev) => dispatch({ type: "update-set", exercise: e.uid, set: set.uid, patch: { reps: parseInputNumber(ev.target.value) } })} />
+                  <Input aria-label={`Set ${i + 1} RPE`} inputMode="decimal" placeholder="RPE" value={numToInput(set.rpe)} onChange={(ev) => dispatch({ type: "update-set", exercise: e.uid, set: set.uid, patch: { rpe: parseInputNumber(ev.target.value) } })} />
+                  <Button size="icon" variant={set.completed ? "primary" : "outline"} aria-pressed={set.completed} aria-label={`${set.completed ? "Undo" : "Complete"} set ${i + 1}`}
+                    onClick={() => dispatch(set.completed ? { type: "uncomplete-set", exercise: e.uid, set: set.uid } : { type: "complete-set", exercise: e.uid, set: set.uid })}><Check /></Button>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => dispatch({ type: "add-set", exercise: e.uid, uid: newId(), copyPrevious: true })}><Plus />Add set</Button>
+                {guide?.alternatives.length ? (
+                  <Select aria-label={`Substitute ${e.name}`} className="h-8 w-auto" value="" onChange={(ev) => { const alt = exerciseById(ev.target.value); if (alt) dispatch({ type: "substitute", exercise: e.uid, name: alt.name, exerciseId: null, muscleGroup: MUSCLE_GROUP_OF[alt.primary[0]] }); }}>
+                    <option value="">Substitute…</option>
+                    {guide.alternatives.map((a) => exerciseById(a)).filter(Boolean).map((a) => <option key={a!.id} value={a!.id}>{a!.name}</option>)}
+                  </Select>
+                ) : null}
+                <label className="flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" checked={e.discomfort} onChange={(ev) => dispatch({ type: "discomfort", exercise: e.uid, value: ev.target.checked })} />Discomfort</label>
+              </div>
+              <Input aria-label={`Notes for ${e.name}`} placeholder="Notes" value={e.notes} onChange={(ev) => dispatch({ type: "notes", exercise: e.uid, notes: ev.target.value })} />
+            </CardBody>
+          </Card>
+        );
+      })}
+      <AddExercise onAdd={(g) => dispatch({ type: "add-exercise", uid: newId(), name: g.name, muscleGroup: MUSCLE_GROUP_OF[g.primary[0]] })} />
+      <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4rem)] z-20 flex justify-center gap-2 px-4 lg:static lg:justify-start lg:px-0">
+        <Button variant="outline" onClick={() => { if (confirm("Discard this workout? Nothing will be saved.")) setW(null); }}>Discard</Button>
+        <Button variant="primary" disabled={busy} onClick={async () => {
+          const finished = reduce(w, { type: "finish" }, Date.now());
+          const r = await run(() => saveLiveWorkout(finished, null), "Workout saved.");
+          // On failure the draft stays open (and on this device) so nothing is lost.
+          if (r.ok) setW(null);
+        }}><Repeat />Finish and save</Button>
+      </div>
+    </div>
+  );
+}
+
+function StartPanel({ planDays, onStart }: { planDays: { label: string; exercises: PlannedExercise[] }[]; onStart: (name: string, exs: { name: string }[]) => void }) {
+  const [name, setName] = React.useState("Workout");
+  return (
+    <Card>
+      <CardHeader title="Start a workout" description="It saves on this device as you go, so a closed tab or a crash loses nothing. It is saved to your account when you finish." />
+      <CardBody className="space-y-3">
+        {planDays.length ? (
+          <div className="flex flex-wrap gap-2">{planDays.map((d) => <Button key={d.label} variant="outline" onClick={() => onStart(d.label, d.exercises)}>{d.label} ({d.exercises.length})</Button>)}</div>
+        ) : <p className="text-[13px] text-muted">No active plan; start an empty workout or create a plan in the Planner tab.</p>}
+        <div className="flex gap-2"><Input aria-label="Workout name" value={name} onChange={(e) => setName(e.target.value)} /><Button variant="primary" disabled={!name.trim()} onClick={() => onStart(name.trim(), [])}>Start</Button></div>
+      </CardBody>
+    </Card>
+  );
+}
+
+function groupOf(name: string) {
+  const g = matchExercise(name);
+  return g ? MUSCLE_GROUP_OF[g.primary[0]] : null;
+}
+
+function AddExercise({ onAdd }: { onAdd: (g: ExerciseGuide) => void }) {
+  const [q, setQ] = React.useState("");
+  const hits = q.trim() ? EXERCISE_LIBRARY.filter((e) => [e.name, ...e.aliases].some((n) => normalizeText(n).includes(normalizeText(q)))).slice(0, 6) : [];
+  return (
+    <Card><CardBody className="space-y-2">
+      <Input aria-label="Add an exercise" placeholder="Add exercise: bench, row, squat…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {hits.length ? <div className="flex flex-wrap gap-2">{hits.map((h) => <Button key={h.id} size="sm" variant="outline" onClick={() => { onAdd(h); setQ(""); }}>{h.name}</Button>)}</div> : null}
+    </CardBody></Card>
+  );
+}
+
+/* ------------------------------------------------------------ planner */
+
+function PlannerPanel() {
+  const profile = useProfile();
+  const plans = useWorkoutPlans();
+  const { run, busy } = useAction();
+  const fit = profile?.fitness ?? {};
+  const [input, setInput] = React.useState<PlannerInput>({
+    experience: (fit.experience ?? "beginner") as ExperienceLevel, daysPerWeek: fit.workoutDays?.length || 3, sessionMinutes: fit.sessionMinutes ?? 60,
+    equipment: (fit.equipment?.length ? fit.equipment : ["dumbbells"]) as Equipment[], focus: "hypertrophy", limitations: fit.limitations ?? [], preferredDays: fit.workoutDays,
+  });
+  const [name, setName] = React.useState("My plan");
+  if (profile === undefined || !plans) return <SkeletonPage />;
+  const plan = planWorkouts(input);
+  const toggle = (e: Equipment) => setInput((s) => ({ ...s, equipment: s.equipment.includes(e) ? s.equipment.filter((x) => x !== e) : [...s.equipment, e] }));
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,20rem)_1fr]">
+      <Card><CardBody className="space-y-3">
+        <Field label="Experience" htmlFor="xp"><Select id="xp" value={input.experience} onChange={(e) => setInput((s) => ({ ...s, experience: e.target.value as ExperienceLevel }))}><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></Select></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Days / week" htmlFor="dw"><Input id="dw" inputMode="numeric" value={input.daysPerWeek} onChange={(e) => setInput((s) => ({ ...s, daysPerWeek: parseInputNumber(e.target.value) ?? 3 }))} /></Field>
+          <Field label="Minutes" htmlFor="mn"><Input id="mn" inputMode="numeric" value={input.sessionMinutes} onChange={(e) => setInput((s) => ({ ...s, sessionMinutes: parseInputNumber(e.target.value) ?? 60 }))} /></Field>
+        </div>
+        <Field label="Focus" htmlFor="fc"><Select id="fc" value={input.focus} onChange={(e) => setInput((s) => ({ ...s, focus: e.target.value as TrainingFocus }))}><option value="hypertrophy">Muscle size</option><option value="strength">Strength</option><option value="general">General fitness</option></Select></Field>
+        <fieldset><legend className="mb-1 text-[13px] font-medium">Equipment</legend>
+          <div className="flex flex-wrap gap-1.5">{EQUIPMENT.map((e) => <Button key={e} size="sm" variant={input.equipment.includes(e) ? "primary" : "outline"} aria-pressed={input.equipment.includes(e)} onClick={() => toggle(e)}>{e}</Button>)}</div>
+        </fieldset>
+        <Field label="Limitations" htmlFor="lim" hint="Comma-separated, e.g. shoulder pain"><Input id="lim" value={input.limitations.join(", ")} onChange={(e) => setInput((s) => ({ ...s, limitations: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) }))} /></Field>
+        <div className="flex gap-2"><Input aria-label="Plan name" value={name} onChange={(e) => setName(e.target.value)} />
+          <Button variant="primary" disabled={busy || !plan.days.length} onClick={() => run(() => saveWorkoutPlan({ name, split: plan.split, active: true, days: plan.days, inputs: input }, plans), "Plan saved and set active.")}>Save</Button></div>
+      </CardBody></Card>
+      <div className="space-y-3">
+        <Callout title={`${plan.split} plan`}><ul className="list-disc pl-4">{plan.reasons.map((r) => <li key={r}>{r}</li>)}</ul></Callout>
+        {plan.warnings.map((w) => <Callout key={w} tone="warn">{w}</Callout>)}
+        {plan.days.map((d) => (
+          <Card key={d.label}><CardHeader title={d.label} description={`${d.weekday === null ? "" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.weekday] + " · "}about ${d.estimatedMinutes} min`} />
+            <CardBody><ul className="space-y-1 text-[13px]">{d.exercises.map((e) => <li key={e.exerciseId} className="flex justify-between gap-2"><span>{e.name}</span><span className="text-muted">{e.sets} × {e.repMin}–{e.repMax}, rest {Math.round(e.restSec / 60 * 10) / 10} min</span></li>)}</ul></CardBody></Card>
+        ))}
+        <p className="text-[12.5px] text-muted">Weekly sets: {Object.entries(plan.weeklySets).map(([m, n]) => `${m} ${n}`).join(" · ")}</p>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ library */
+
+function LibraryPanel() {
+  const [q, setQ] = React.useState("");
+  const [sel, setSel] = React.useState<ExerciseGuide | null>(null);
+  const list = EXERCISE_LIBRARY.filter((e) => !q.trim() || [e.name, ...e.aliases, ...e.primary, ...e.equipment].some((n) => normalizeText(n).includes(normalizeText(q))));
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,18rem)_1fr]">
+      <Card><CardBody className="space-y-2">
+        <Input aria-label="Search exercises" placeholder="Search by name, muscle or equipment" value={q} onChange={(e) => setQ(e.target.value)} />
+        <ul className="max-h-[60vh] space-y-0.5 overflow-y-auto">{list.map((e) => <li key={e.id}><button className={`w-full rounded-[8px] px-2 py-1.5 text-left text-[13px] hover:bg-surface-2 ${sel?.id === e.id ? "bg-surface-2 font-medium" : ""}`} onClick={() => setSel(e)}>{e.name}<span className="block text-[11.5px] text-muted">{e.primary.join(", ")} · {e.equipment.join(" or ")}</span></button></li>)}</ul>
+      </CardBody></Card>
+      {sel ? (
+        <Card><CardHeader title={sel.name} description={`${sel.kind} · ${sel.difficulty} · ${sel.pattern}`} />
+          <CardBody className="space-y-3 text-[13.5px]">
+            <p><span className="font-medium">Primary:</span> {sel.primary.join(", ")}{sel.secondary.length ? ` · Secondary: ${sel.secondary.join(", ")}` : ""}</p>
+            <Section t="Setup" xs={sel.setup} ordered /><Section t="Steps" xs={sel.steps} ordered />
+            <p><span className="font-medium">Breathing:</span> {sel.breathing}</p>
+            <p><span className="font-medium">Range of motion:</span> {sel.rom}</p>
+            <Section t="Common mistakes" xs={sel.mistakes} /><Section t="Safety" xs={sel.safety} />
+            {sel.alternatives.length ? <p><span className="font-medium">Alternatives:</span> {sel.alternatives.map((a) => exerciseById(a)?.name ?? a).join(", ")}</p> : null}
+            {sel.progressions.length ? <p><span className="font-medium">Progressions:</span> {sel.progressions.map((a) => exerciseById(a)?.name ?? a).join(", ")}</p> : null}
+            {sel.regressions.length ? <p><span className="font-medium">Easier options:</span> {sel.regressions.map((a) => exerciseById(a)?.name ?? a).join(", ")}</p> : null}
+            <p className="text-[12px] text-muted">General guidance written for EVOLV, not individual medical or physiotherapy advice. Stop if you feel sharp pain.</p>
+          </CardBody></Card>
+      ) : <p className="text-[13px] text-muted">Choose an exercise to see how to do it.</p>}
+    </div>
+  );
+}
+
+const Section = ({ t, xs, ordered }: { t: string; xs: string[]; ordered?: boolean }) => {
+  const L = ordered ? "ol" : "ul";
+  return <div><p className="font-medium">{t}</p><L className={`${ordered ? "list-decimal" : "list-disc"} pl-5`}>{xs.map((x) => <li key={x}>{x}</li>)}</L></div>;
+};
