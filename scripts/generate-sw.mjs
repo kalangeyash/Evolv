@@ -95,11 +95,15 @@ self.addEventListener("fetch", (event) => {
     fromCache(request, url).then(
       (hit) =>
         hit ||
-        fetch(request).then((res) => {
-          const cc = res.headers.get("cache-control") || "";
-          if (res.ok && res.type === "basic" && !/no-store|private/.test(cc)) caches.open(VERSION).then((c) => c.put(request, res.clone()));
-          return res;
-        })
+        fetch(request)
+          .then((res) => {
+            const cc = res.headers.get("cache-control") || "";
+            if (res.ok && res.type === "basic" && !/no-store|private/.test(cc)) caches.open(VERSION).then((c) => c.put(request, res.clone())).catch(() => {});
+            return res;
+          })
+          // Offline, or the page navigated away and the request was aborted:
+          // answer with a plain network error instead of rejecting respondWith.
+          .catch(() => Response.error())
     )
   );
 });

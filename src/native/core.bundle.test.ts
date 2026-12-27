@@ -196,7 +196,9 @@ describe("EVOLV Core bundle", () => {
     await call("account.startFresh");
     expect(await call("account.status")).toEqual({ initialized: true });
     expect(server.rows("profiles")).toHaveLength(1);
-    expect(server.rows("goal_versions")[0]).toMatchObject({ calories: 2250, protein: 155, effective_from: "1970-01-01" });
+    expect(server.rows("goal_versions")[0]).toMatchObject({ calories: 2000, protein: 100, effective_from: "1970-01-01" });
+    // BUG-011: no personal defaults.
+    expect(server.rows("profiles")[0]).toMatchObject({ height_cm: null, primary_goal: "" });
     expect(server.rows("exercise_library").length).toBeGreaterThan(5);
   });
 
@@ -206,7 +208,7 @@ describe("EVOLV Core bundle", () => {
     const id = await call<string>("food.add", { input });
     let day = await call<{ nutrition: { totals: Row; progress: Row[] }; meals: { category: string }[] }>("screen.day", { date: "2026-12-08" });
     expect(day.nutrition.totals).toMatchObject({ calories: 420, protein: 32 });
-    expect(day.nutrition.progress.find((p) => p.key === "calories")).toMatchObject({ target: 2250, remaining: 1830 });
+    expect(day.nutrition.progress.find((p) => p.key === "calories")).toMatchObject({ target: 2000, remaining: 1580 });
     expect(day.meals.map((m) => m.category)).toEqual(["breakfast"]);
 
     await call("food.update", { id, patch: { calories: 450 } });

@@ -88,6 +88,8 @@ func coreRig(signedIn: Bool = true) throws -> (CoreEngine, FakeSupabase, AuthCli
     }
     let auth = AuthClient(config: config, transport: server, store: keychain)
     let engine = try CoreEngine(script: CoreEngine.bundledScript(), http: CoreHTTP(config: config, transport: server, auth: auth))
+    // As AppModel.enterApp does for every signed-in session.
+    if signedIn { engine.setUserID("user-a") }
     return (engine, server, auth)
 }
 
@@ -117,7 +119,7 @@ func runCoreChecks(_ r: CheckRunner) async {
         r.expect(s.initialized, "initialized")
         let applies = server.requests.filter { $0.url!.path.hasSuffix("/rpc/evolv_apply") }
         r.equal(applies.count, 1, "one transaction")
-        r.equal(server.rows("goal_versions").first?["calories"] as? Double, 2250)
+        r.equal(server.rows("goal_versions").first?["calories"] as? Double, 2000)
         r.expect(server.rows("exercise_library").count > 5, "exercise library seeded")
     }
 
@@ -130,8 +132,8 @@ func runCoreChecks(_ r: CheckRunner) async {
         let day: DayScreen = try await core.call("screen.day", ["date": "2026-12-08"])
         r.equal(day.food.map(\.mealName), ["Oats"])
         r.equal(day.nutrition.totals.calories, 400)
-        r.equal(day.goals?.calories, 2250)
-        r.equal(day.nutrition.progress?.first(where: { $0.key == .calories })?.remaining, 1850)
+        r.equal(day.goals?.calories, 2000)
+        r.equal(day.nutrition.progress?.first(where: { $0.key == .calories })?.remaining, 1600)
     }
 
     await r.check("validation errors arrive with the website's wording") {

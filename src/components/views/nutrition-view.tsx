@@ -116,7 +116,7 @@ function NutritionBody({
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader title="Targets" />
-          <CardBody>{g ? <NutrientProgressList totals={d.totals} targets={g} missing={d.missing} tolerance={tol} compact /> : null}</CardBody>
+          <CardBody>{g ? <NutrientProgressList totals={d.totals} targets={g} missing={d.missing} complete={d.complete} tolerance={tol} compact /> : null}</CardBody>
         </Card>
         <div className="space-y-4">
           <Card>
@@ -155,7 +155,7 @@ function NutritionBody({
   const proteinSd = stdev(proteinValues);
   const meals = mealBreakdown(food);
   const score = averageFoodScore(food);
-  const bars = (k: NutrientKey) => series.map((d) => ({ date: d.date, value: d.logged ? d.totals[k] : null, partial: d.missing[k] > 0 }));
+  const bars = (k: NutrientKey) => series.map((d) => ({ date: d.date, value: d.logged ? d.totals[k] : null, partial: d.logged && d.totals[k] !== null && !d.complete[k] }));
   const met = (k: NutrientKey) => `${period.targetMetDays[k].met} of ${period.targetMetDays[k].of} logged days`;
 
   return (

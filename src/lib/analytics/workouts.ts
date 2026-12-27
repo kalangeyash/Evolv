@@ -39,33 +39,63 @@ export function estimateOneRepMax(weightKg: number | null, reps: number | null):
   return Math.round(weightKg * (1 + reps / 30) * 10) / 10;
 }
 
+export interface ExerciseProgressPoint {
+  date: ISODate;
+  topWeight: number | null;
+  bestE1RM: number | null;
+  volume: number;
+}
+
+export interface SessionProgressPoint extends ExerciseProgressPoint {
+  sessionId: string;
+  startTime: string | null;
+  sets: number;
+}
+
 export interface ExerciseRecord {
   name: string;
   muscleGroup: string | null;
+  /** Distinct workout sessions that include the exercise. */
   sessions: number;
+  /** Exercise blocks (an exercise can appear more than once in a session). */
+  blocks: number;
   totalSets: number;
   maxWeight: { weightKg: number; reps: number | null; date: ISODate } | null;
   maxReps: { reps: number; weightKg: number | null; date: ISODate } | null;
   bestE1RM: { value: number; weightKg: number; reps: number; date: ISODate } | null;
-  /** Per-session progression: heaviest set and best estimated 1RM. */
-  progression: { date: ISODate; topWeight: number | null; bestE1RM: number | null; volume: number }[];
+  /** Daily aggregate: every session on a date combined (heaviest set, best e1RM, total volume). */
+  progression: ExerciseProgressPoint[];
+  /** One point per session, in date then start-time order, so same-day sessions stay separate. */
+  sessionProgression: SessionProgressPoint[];
+}
+
+function progressPoint(date: ISODate, ss: WorkoutSet[]): ExerciseProgressPoint {
+  const weights = ss.map((s) => s.weightKg).filter((w): w is number => w !== null);
+  const e1 = ss.map((s) => estimateOneRepMax(s.weightKg, s.reps)).filter((v): v is number => v !== null);
+  return {
+    date,
+    topWeight: weights.length ? Math.max(...weights) : null,
+    bestE1RM: e1.length ? Math.max(...e1) : null,
+    volume: volumeOf(ss).volume,
+  };
 }
 
 export function exerciseRecords(sessions: WorkoutSession[], exercises: WorkoutExercise[], sets: WorkoutSet[]): ExerciseRecord[] {
-  const sessionDate = new Map(sessions.map((s) => [s.id, s.date]));
+  const sessionById = new Map(sessions.map((s) => [s.id, s]));
   const setsByExercise = new Map<string, WorkoutSet[]>();
   for (const s of sets) {
     const l = setsByExercise.get(s.workoutExerciseId);
     if (l) l.push(s);
     else setsByExercise.set(s.workoutExerciseId, [s]);
   }
-  const byName = new Map<string, { name: string; muscleGroup: string | null; items: { date: ISODate; sets: WorkoutSet[] }[] }>();
+  type Item = { session: WorkoutSession; date: ISODate; sets: WorkoutSet[] };
+  const byName = new Map<string, { name: string; muscleGroup: string | null; items: Item[] }>();
   for (const ex of exercises) {
-    const date = sessionDate.get(ex.sessionId);
-    if (!date) continue;
+    const session = sessionById.get(ex.sessionId);
+    if (!session) continue;
     const key = ex.name.trim().toLowerCase();
     const g = byName.get(key) ?? { name: ex.name, muscleGroup: ex.muscleGroup, items: [] };
-    g.items.push({ date, sets: setsByExercise.get(ex.id) ?? [] });
+    g.items.push({ session, date: session.date, sets: setsByExercise.get(ex.id) ?? [] });
     byName.set(key, g);
   }
   return [...byName.values()]
@@ -73,17 +103,23 @@ export function exerciseRecords(sessions: WorkoutSession[], exercises: WorkoutEx
       const rec: ExerciseRecord = {
         name: g.name,
         muscleGroup: g.muscleGroup,
-        sessions: g.items.length,
+        sessions: new Set(g.items.map((it) => it.session.id)).size,
+        blocks: g.items.length,
         totalSets: 0,
         maxWeight: null,
         maxReps: null,
         bestE1RM: null,
         progression: [],
+        sessionProgression: [],
       };
       const byDate = new Map<string, WorkoutSet[]>();
+      const bySession = new Map<string, { session: WorkoutSession; sets: WorkoutSet[] }>();
       for (const it of g.items) {
         rec.totalSets += it.sets.length;
         byDate.set(it.date, [...(byDate.get(it.date) ?? []), ...it.sets]);
+        const bs = bySession.get(it.session.id) ?? { session: it.session, sets: [] };
+        bs.sets.push(...it.sets);
+        bySession.set(it.session.id, bs);
         for (const s of it.sets) {
           if (s.weightKg !== null && (!rec.maxWeight || s.weightKg > rec.maxWeight.weightKg)) {
             rec.maxWeight = { weightKg: s.weightKg, reps: s.reps, date: it.date };
@@ -97,21 +133,18 @@ export function exerciseRecords(sessions: WorkoutSession[], exercises: WorkoutEx
           }
         }
       }
-      rec.progression = [...byDate.entries()]
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([date, ss]) => {
-          const weights = ss.map((s) => s.weightKg).filter((w): w is number => w !== null);
-          const e1 = ss.map((s) => estimateOneRepMax(s.weightKg, s.reps)).filter((v): v is number => v !== null);
-          return {
-            date,
-            topWeight: weights.length ? Math.max(...weights) : null,
-            bestE1RM: e1.length ? Math.max(...e1) : null,
-            volume: volumeOf(ss).volume,
-          };
-        });
+      rec.progression = [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, ss]) => progressPoint(date, ss));
+      rec.sessionProgression = [...bySession.values()]
+        .sort((a, b) => compareSessions(a.session, b.session))
+        .map(({ session, sets: ss }) => ({ ...progressPoint(session.date, ss), sessionId: session.id, startTime: session.startTime, sets: ss.length }));
       return rec;
     })
     .sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name));
+}
+
+/** Chronological order of sessions: date, then start time (untimed last), then creation. */
+export function compareSessions(a: Pick<WorkoutSession, "date" | "startTime" | "createdAt">, b: Pick<WorkoutSession, "date" | "startTime" | "createdAt">): number {
+  return a.date.localeCompare(b.date) || (a.startTime ?? "99:99").localeCompare(b.startTime ?? "99:99") || a.createdAt.localeCompare(b.createdAt);
 }
 
 /** Working sets per muscle group (sets logged for exercises in that group). */

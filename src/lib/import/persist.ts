@@ -22,7 +22,7 @@ import type {
   WorkoutSession,
 } from "@/lib/db/types";
 import { selectAll, selectById, selectFirst } from "@/lib/cloud/read";
-import { Tx } from "@/lib/cloud/tx";
+import { Tx, affected } from "@/lib/cloud/tx";
 import { NUTRIENT_KEYS } from "@/lib/db/types";
 import {
   contentHash,
@@ -30,7 +30,8 @@ import {
   validateReport,
   type ParsedReport,
 } from "@/lib/parser";
-import { newId, nowIso } from "@/lib/utils/ids";
+import { idSequence, nowIso } from "@/lib/utils/ids";
+import { currentUserId } from "@/lib/cloud/session";
 import { normalizeFoodName } from "@/lib/parser/fingerprint";
 import { foodValuesFrom, planFood, projectDay, type ImportMode } from "./plan";
 
@@ -143,6 +144,25 @@ export interface CommitResult {
   extras: string[];
   replacedImports: number;
   removedFood: number;
+  /**
+   * True when this exact import had already been saved (another device, or a
+   * repeated tap): the database skipped every insert, so nothing was added twice.
+   */
+  alreadySaved?: boolean;
+}
+
+/**
+ * The name every id of one import is derived from (BUG-008).
+ *
+ * Two commits of the same report, against the same starting state of the
+ * day, by the same user, get the same ids. The database skips inserts whose
+ * id already exists, so a second device (or a repeated tap after a lost
+ * response) cannot add the day's meals twice. Any difference (text, mode,
+ * user, or the imports already on that date) gives different ids, so
+ * legitimate re-imports, replace and merge are unaffected.
+ */
+export function importSeed(o: { userId: string; date: ISODate; contentHash: string; mode: ImportMode; priorImportIds: string[] }): string {
+  return ["evolv-import", o.userId, o.date, o.contentHash, o.mode, [...o.priorImportIds].sort().join(",")].join("|");
 }
 
 export class ImportBlockedError extends Error {
@@ -174,6 +194,11 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
   }
   const date = report.metadata.date!;
   const now = nowIso();
+  const [userId, priorImports] = await Promise.all([
+    currentUserId(),
+    selectAll<DailyImport>("dailyImports", { fields: ["status"], where: (q) => q.eq("date", date) }),
+  ]);
+  const newId = idSequence(importSeed({ userId, date, contentHash: contentHash(rawText), mode, priorImportIds: priorImports.map((i) => i.id) }));
   const importId = newId("imp");
   const included = report.entries.filter((e) => e.include);
   const workouts = report.workouts.filter((w) => w.include);
@@ -448,9 +473,15 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
   }
 
   /* ---------------------------- extras ---------------------------- */
-  if (report.extras) await addExtras(tx, report, date, importId, now, result);
+  if (report.extras) await addExtras(tx, report, date, importId, now, result, newId);
 
-  await tx.commit();
+  const results = await tx.commit();
+  if (affected(results, "dailyImports", "insert") === 0) {
+    // The import row already existed: an identical commit won the race.
+    result.alreadySaved = true;
+    result.added = { food: 0, workouts: 0, activity: false, weight: false };
+    result.updated = { food: 0, activity: false, weight: false };
+  }
   return result;
 }
 
@@ -459,7 +490,7 @@ export async function commitImport(opts: CommitOptions): Promise<CommitResult> {
  * Each is "latest wins" for rows a report created; rows entered by hand are
  * never overwritten (wellness, one row per day, only has its blanks filled).
  */
-async function addExtras(tx: Tx, report: ParsedReport, date: ISODate, importId: string, now: string, result: CommitResult) {
+async function addExtras(tx: Tx, report: ParsedReport, date: ISODate, importId: string, now: string, result: CommitResult, newId: (kind: string) => string) {
   const x = report.extras!;
   const tag = importNoteTag(importId);
   const onDate = <T>(table: "bodyMeasurements" | "hydrationEntries" | "sleepEntries" | "wellnessEntries" | "supplementEntries", want: boolean) =>

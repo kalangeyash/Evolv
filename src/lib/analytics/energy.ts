@@ -103,7 +103,7 @@ export function trendMaintenance(days: DayNutrition[], weights: DailyWeight[]): 
     weightChangeKg: null,
   });
   if (days.length < 14) return fail(["at least 14 days in the selected range"]);
-  const logged = days.filter((d) => d.logged && d.totals.calories !== null && d.missing.calories === 0);
+  const logged = days.filter((d) => d.logged && d.complete.calories);
   const start = days[0].date;
   const end = days[days.length - 1].date;
   const span = daysBetween(start, end) + 1;
@@ -147,7 +147,7 @@ export function energyBalance(day: DayNutrition | null, m: MaintenanceEstimate):
   if (!day || !day.logged || day.totals.calories === null) {
     return { intake: null, maintenance: m.kcal, balance: null, confidence: "insufficient", reason: "No calorie intake logged for this day." };
   }
-  if (day.missing.calories > 0 && day.source === "entries") {
+  if (!day.complete.calories) {
     return {
       intake: day.totals.calories,
       maintenance: m.kcal,

@@ -219,6 +219,15 @@ describe("a full meal_log", () => {
     expect(r.extras?.sleep).toEqual({ startAt: "2026-11-28T18:10:00.000Z", endAt: "2026-11-29T01:35:00.000Z", durationMin: 445, quality: 4 });
   });
 
+  it("converts sleep times in the report's own timezone (BUG-012)", () => {
+    const ny = parseReport(json({ ...FULL, timezone: "America/New_York" }));
+    // 23:40 EST on 28 Nov → 04:40 UTC on 29 Nov; 07:05 EST → 12:05 UTC.
+    expect(ny.extras?.sleep).toEqual({ startAt: "2026-11-29T04:40:00.000Z", endAt: "2026-11-29T12:05:00.000Z", durationMin: 445, quality: 4 });
+    const unknown = parseReport(json({ ...FULL, timezone: "Somewhere/Else", sleep: { ...FULL.sleep, duration_min: 440 } }));
+    expect(unknown.extras?.sleep).toEqual({ startAt: null, endAt: null, durationMin: 440, quality: 4 });
+    expect(unknown.issues.some((i) => /not recognised/.test(i.message))).toBe(true);
+  });
+
   it("does not flag running totals against this message's single entry", () => {
     const v = validateReport(r);
     expect(v.canImport).toBe(true);

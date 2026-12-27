@@ -40,7 +40,7 @@ describe("backup round trip", () => {
   it("exports every table and restores it exactly, ids and timestamps included", async () => {
     await seed();
     const backup = await createBackup();
-    expect(backup.formatVersion).toBe(2);
+    expect(backup.formatVersion).toBe(3);
     expect(backup.ownerId).toBe(user.id);
     expect(backup.counts.foodEntries).toBe(6);
     expect((backup.data.dailyImports![0] as unknown as DailyImport).rawText).toBe(RAW);

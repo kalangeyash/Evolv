@@ -68,3 +68,31 @@ export function hashString(input: string): string {
     cyrb53(input, 0x9e3779b9).toString(16).padStart(14, "0")
   );
 }
+
+/**
+ * Deterministic UUID-format id (RFC 9562 version 8, "custom") from a name,
+ * built from four independently seeded cyrb53 hashes (≈ 212 bits before
+ * truncation to 122). Synchronous, so it can replace newId() inside loops.
+ *
+ * Used where retries or concurrent duplicates must produce the SAME id, so
+ * the database's "skip an id that already exists" makes the second write a
+ * no-op. The name must include the user id: ids are global primary keys.
+ */
+export function derivedUuid(name: string): string {
+  const hex = [0, 0x85ebca6b, 0xc2b2ae35, 0x27d4eb2f].map((seed) => hashString(`${seed}|${name}`)).join("");
+  const h = hex.slice(0, 32).split("");
+  h[12] = "8"; // version 8
+  h[16] = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16); // variant 10xx
+  const s = h.join("");
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`;
+}
+
+/** A deterministic id sequence rooted at a seed: next("food") → stable ids in call order. */
+export function idSequence(seed: string): (kind: string) => string {
+  const counters = new Map<string, number>();
+  return (kind: string) => {
+    const n = counters.get(kind) ?? 0;
+    counters.set(kind, n + 1);
+    return derivedUuid(`${seed}|${kind}|${n}`);
+  };
+}

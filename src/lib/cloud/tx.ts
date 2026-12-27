@@ -43,6 +43,42 @@ export function isOffline(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
+export interface QueuedBatch {
+  requestId: string;
+  ops: Op[];
+  tables: TableName[];
+}
+
+/**
+ * Send a batch queued while offline. The request id is the one recorded when
+ * the batch was made, so a batch the server already applied is not applied
+ * again: evolv_apply returns the first result.
+ */
+export async function sendQueued(batch: QueuedBatch): Promise<OpResult[]> {
+  if (isOffline()) throw new OfflineError();
+  const { data, error, status } = await getSupabase().rpc("evolv_apply", {
+    ops: batch.ops,
+    request_id: batch.requestId,
+    preserve_timestamps: false,
+    client_id: CLIENT_ID,
+  });
+  if (error) throw toCloudError(error, status);
+  emitTablesChanged(new Set(batch.tables));
+  return (data ?? []) as OpResult[];
+}
+
+/**
+ * Optional offline outbox (web, opt-in per account). When set, a batch that
+ * cannot reach the server is handed to it instead of failing; it is sent
+ * later with the same request id, so it is never applied twice. Restores and
+ * migrations (preserveTimestamps) are never queued. Unset on iOS.
+ */
+export type OfflineSink = (batch: QueuedBatch) => Promise<void>;
+let offlineSink: OfflineSink | null = null;
+export function setOfflineSink(sink: OfflineSink | null) {
+  offlineSink = sink;
+}
+
 export class Tx {
   readonly ops: Op[] = [];
   readonly touched = new Set<TableName>();
@@ -101,9 +137,24 @@ export class Tx {
     return this.ops.length;
   }
 
+  /** Queued for later: no rows are reported as affected yet. */
+  private async queue(sink: OfflineSink): Promise<OpResult[]> {
+    await sink(this.snapshot());
+    return [];
+  }
+
+  /** A serialisable copy for the offline outbox; replaying it keeps the same request id. */
+  snapshot(): QueuedBatch {
+    return { requestId: this.requestId, ops: structuredClone(this.ops), tables: [...this.touched] };
+  }
+
   async commit(opts: CommitOptions = {}): Promise<OpResult[]> {
     if (!this.ops.length) return [];
-    if (isOffline()) throw new OfflineError();
+    const queue = !opts.preserveTimestamps ? offlineSink : null;
+    if (isOffline()) {
+      if (queue) return this.queue(queue);
+      throw new OfflineError();
+    }
     const retries = opts.retries ?? 3;
     const args = {
       ops: this.ops,
@@ -120,10 +171,17 @@ export class Tx {
         return (data ?? []) as OpResult[];
       } catch (err) {
         const raw = err instanceof TypeError ? toCloudError({ message: err.message }) : err;
-        if (!isNetworkError(raw) || attempt >= retries) throw raw;
+        if (!isNetworkError(raw)) throw raw;
+        if (attempt >= retries) {
+          if (queue) return this.queue(queue);
+          throw raw;
+        }
         attempt++;
         await sleep(400 * 3 ** (attempt - 1));
-        if (isOffline()) throw new OfflineError();
+        if (isOffline()) {
+          if (queue) return this.queue(queue);
+          throw new OfflineError();
+        }
       }
     }
   }

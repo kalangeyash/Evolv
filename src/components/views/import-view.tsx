@@ -144,8 +144,9 @@ export function ImportView() {
       <PageHeader title="Import Daily Report" description="Paste Gemini's reply (its ```json block) or a full daily journal. EVOLV reads it on this device before anything is saved." />
 
       {result ? (
-        <Callout tone="good" title={`Imported ${formatDay(result.date)}`} className="mb-4">
-          <p>
+        <Callout tone="good" title={result.alreadySaved ? `${formatDay(result.date)} was already saved` : `Imported ${formatDay(result.date)}`} className="mb-4">
+          {result.alreadySaved ? <p>This exact report had just been saved (from another device or a repeated tap), so nothing was added twice.</p> : null}
+          <p hidden={result.alreadySaved}>
             {result.added.food} food entr{result.added.food === 1 ? "y" : "ies"} added
             {result.updated.food ? `, ${result.updated.food} updated` : ""}
             {result.skipped.food - result.skipped.correctedFood ? `, ${result.skipped.food - result.skipped.correctedFood} already present and skipped` : ""}

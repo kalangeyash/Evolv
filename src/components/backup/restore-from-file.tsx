@@ -7,7 +7,8 @@ import { Callout } from "@/components/ui/feedback";
 import { useAction } from "@/hooks/use-action";
 import { restoreBackup, validateBackupText, type BackupValidation, type RestoreResult } from "@/lib/backup/backup";
 import { TABLE_LABEL } from "@/lib/cloud/labels";
-import { TABLE_NAMES } from "@/lib/cloud/tables";
+import { TABLE_NAMES, type TableName } from "@/lib/cloud/tables";
+import { countRows } from "@/lib/cloud/read";
 import { invalidateTables } from "@/lib/sync/query-client";
 import { useAuth } from "@/components/auth/auth-provider";
 import { exportBackupNow } from "@/components/backup-banner";
@@ -24,9 +25,17 @@ export function RestoreFromFile({ onRestored, offerSafetyBackup = false }: { onR
   const [check, setCheck] = React.useState<(BackupValidation & { fileName: string }) | null>(null);
   const [result, setResult] = React.useState<RestoreResult | null>(null);
 
+  const [current, setCurrent] = React.useState<Partial<Record<TableName, number>> | null>(null);
   const onFile = async (file: File) => {
     setResult(null);
-    setCheck({ ...validateBackupText(await file.text()), fileName: file.name });
+    setCurrent(null);
+    const v = validateBackupText(await file.text());
+    setCheck({ ...v, fileName: file.name });
+    // What the restore would replace: this account's current row counts.
+    if (v.ok) {
+      const counts = await Promise.all(TABLE_NAMES.map(async (t) => [t, await countRows(t).catch(() => -1)] as const));
+      setCurrent(Object.fromEntries(counts));
+    }
   };
 
   const b = check?.backup;
@@ -79,14 +88,21 @@ export function RestoreFromFile({ onRestored, offerSafetyBackup = false }: { onR
             <strong className="text-text">{check!.fileName}</strong> — exported {new Date(b.exportedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
             {b.formatVersion < 2 ? " by EVOLV 1.x (browser storage)" : ""}. Contains:
           </p>
-          <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-[12.5px]">
-            {TABLE_NAMES.filter((t) => (b.data[t]?.length ?? 0) > 0).map((t) => (
-              <li key={t} className="flex justify-between">
-                <span className="text-muted">{TABLE_LABEL[t]}</span>
-                <span className="tabular">{b.data[t]!.length}</span>
-              </li>
-            ))}
-          </ul>
+          <table className="w-full max-w-lg text-[12.5px]">
+            <caption className="sr-only">Records in the backup compared with your account now</caption>
+            <thead>
+              <tr className="text-left text-muted"><th className="font-normal">Record type</th><th className="text-right font-normal">In backup</th><th className="text-right font-normal">In account now</th></tr>
+            </thead>
+            <tbody>
+              {TABLE_NAMES.filter((t) => (b.data[t]?.length ?? 0) > 0 || (current?.[t] ?? 0) > 0).map((t) => (
+                <tr key={t} className="border-t border-line/50">
+                  <td className="py-0.5 text-muted">{TABLE_LABEL[t]}</td>
+                  <td className="tabular py-0.5 text-right">{b.data[t]?.length ?? 0}</td>
+                  <td className="tabular py-0.5 text-right">{current ? (current[t]! < 0 ? "?" : current[t]) : "…"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           {foreign ? (
             <Callout tone="info" title={b.formatVersion < 2 ? "Backup from EVOLV 1.x" : "Backup from a different account"}>
               It will be restored into the account you are signed in to ({user?.email}) with new record ids. The other account is not affected.

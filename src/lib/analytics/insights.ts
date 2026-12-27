@@ -66,7 +66,42 @@ function window(series: DayNutrition[], end: ISODate, days: number) {
 const r = (v: number) => Math.round(v);
 const range = (s: DayNutrition[]) => ({ start: s[0]?.date ?? "", end: s[s.length - 1]?.date ?? "" });
 
-export function generateInsights(ctx: InsightContext): Insight[] {
+/**
+ * Insights describe what already happened, so every input is clipped to
+ * `today` (BUG-007): a future-dated record, whether planned or mistyped, is never
+ * evidence. Exercises and sets follow their sessions.
+ */
+export function clipToToday(ctx: InsightContext): InsightContext {
+  const t = ctx.today;
+  const sessions = ctx.sessions.filter((s) => s.date <= t);
+  const ids = new Set(sessions.map((s) => s.id));
+  return {
+    ...ctx,
+    nutrition: ctx.nutrition.filter((d) => d.date <= t),
+    food: ctx.food.filter((f) => f.date <= t),
+    activity: ctx.activity.filter((a) => a.date <= t),
+    weights: ctx.weights.filter((w) => w.date <= t),
+    measurements: ctx.measurements.filter((m) => m.date <= t),
+    sessions,
+    exercises: ctx.exercises.filter((e) => ids.has(e.sessionId)),
+    sets: ctx.sets.filter((x) => ids.has(x.sessionId)),
+  };
+}
+
+/**
+ * "a 150 g target" when one target applied to every day of the window,
+ * otherwise "targets of 140–160 g (as in force each day)" (BUG-013).
+ */
+export function targetLabel(days: DayNutrition[], goals: GoalVersion[], key: "calories" | "protein" | "fiber", unit: string): string {
+  const values = [...new Set(days.map((d) => goalsForDate(goals, d.date)?.[key]).filter((v): v is number => typeof v === "number"))].sort((a, b) => a - b);
+  if (!values.length) return "no target";
+  const f = (v: number) => `${fmt(v)}${unit === "kcal" ? " kcal" : ` ${unit}`}`;
+  if (values.length === 1) return `a ${f(values[0])} target`;
+  return `targets of ${fmt(values[0])}–${f(values[values.length - 1])} (as in force each day)`;
+}
+
+export function generateInsights(input: InsightContext): Insight[] {
+  const ctx = clipToToday(input);
   const out: Insight[] = [];
   const last14 = window(ctx.nutrition, ctx.today, 14);
   const p14 = periodNutrition(last14, ctx.goals, ctx.calorieTolerancePct);
@@ -81,7 +116,7 @@ export function generateInsights(ctx: InsightContext): Insight[] {
         id: "protein-below",
         title: "Protein is often below target",
         observation: `Protein reached at least 95% of target on ${pm.met} of ${pm.of} logged days.`,
-        evidence: `Average ${fmt(p14.averages.protein, { decimals: 1 })} g/day against a ${g.protein} g target.`,
+        evidence: `Average ${fmt(p14.averages.protein, { decimals: 1 })} g/day against ${targetLabel(last14, ctx.goals, "protein", "g")}.`,
         range: range(last14),
         why: "Consistent protein intake supports muscle retention and gain during recomposition.",
         action: "Add one protein-dense item to the meal that is usually lightest in protein (curd, paneer, eggs, dal, chicken or a whey serving).",
@@ -93,7 +128,7 @@ export function generateInsights(ctx: InsightContext): Insight[] {
         id: "protein-consistent",
         title: "Protein target met consistently",
         observation: `Protein reached at least 95% of target on ${pm.met} of ${pm.of} logged days.`,
-        evidence: `Average ${fmt(p14.averages.protein, { decimals: 1 })} g/day against a ${g.protein} g target.`,
+        evidence: `Average ${fmt(p14.averages.protein, { decimals: 1 })} g/day against ${targetLabel(last14, ctx.goals, "protein", "g")}.`,
         range: range(last14),
         why: "This consistency is one of the strongest nutrition habits for recomposition.",
         action: "Keep the current pattern; no change needed.",
@@ -111,7 +146,7 @@ export function generateInsights(ctx: InsightContext): Insight[] {
       id: "fiber-low",
       title: "Fiber is consistently low",
       observation: `Fiber reached target on ${fm.met} of ${fm.of} logged days.`,
-      evidence: `Average ${fmt(p14.averages.fiber, { decimals: 1 })} g/day against ${g.fiber} g.${fiberStreak.count >= 3 ? ` Below target on the last ${fiberStreak.count} logged days.` : ""}`,
+      evidence: `Average ${fmt(p14.averages.fiber, { decimals: 1 })} g/day against ${targetLabel(last14, ctx.goals, "fiber", "g")}.${fiberStreak.count >= 3 ? ` Below target on the last ${fiberStreak.count} logged days.` : ""}`,
       range: range(last14),
       why: "Fiber supports digestion and fullness, which makes a sustainable calorie target easier to hold.",
       action: "Add a vegetable side, a bowl of dal or sprouts, or swap one refined grain for a whole grain.",
@@ -132,19 +167,24 @@ export function generateInsights(ctx: InsightContext): Insight[] {
     });
   }
 
-  /* ---- 3: calories vs target ---- */
-  if (p14.loggedDays >= MIN_LOGGED_DAYS && p14.averages.calories !== null && g) {
-    const complete = last14.filter((d) => d.logged && d.missing.calories === 0 && d.totals.calories !== null);
-    const avg = mean(complete.map((d) => d.totals.calories));
-    if (avg !== null && complete.length >= MIN_LOGGED_DAYS) {
-      const diffPct = ((avg - g.calories) / g.calories) * 100;
+  /* ---- 3: calories vs target ----
+   * Each day is compared with the target in force on that day (BUG-002), so
+   * a change of target never turns past on-target days into a surplus. */
+  if (p14.loggedDays >= MIN_LOGGED_DAYS && g) {
+    const complete = last14
+      .filter((d) => d.logged && d.complete.calories)
+      .map((d) => ({ d, target: goalsForDate(ctx.goals, d.date)?.calories ?? null }))
+      .filter((x): x is { d: DayNutrition; target: number } => typeof x.target === "number" && x.target > 0);
+    if (complete.length >= MIN_LOGGED_DAYS) {
+      const avg = mean(complete.map((x) => x.d.totals.calories))!;
+      const diffPct = mean(complete.map((x) => ((x.d.totals.calories! - x.target) / x.target) * 100))!;
       if (Math.abs(diffPct) >= 10) {
         const above = diffPct > 0;
         out.push({
           id: "calories-vs-target",
           title: above ? "Average intake is above your calorie target" : "Average intake is well below your calorie target",
-          observation: `Average logged intake is ${fmt(avg)} kcal, ${Math.abs(r(diffPct))}% ${above ? "above" : "below"} the ${fmt(g.calories)} kcal target.`,
-          evidence: `${complete.length} days with complete calorie logs.`,
+          observation: `Average logged intake is ${fmt(avg)} kcal; on average each day was ${Math.abs(r(diffPct))}% ${above ? "above" : "below"} ${targetLabel(complete.map((x) => x.d), ctx.goals, "calories", "kcal")}.`,
+          evidence: `${complete.length} days with complete calorie logs, each compared with the target in force that day.`,
           range: range(last14),
           why: above
             ? "A persistent surplus usually shows up as a rising weight trend over several weeks."
@@ -332,19 +372,20 @@ export interface DailyObservation {
 }
 
 /** Short statements for the Overview, each computed from stored records. */
-export function dailyObservations(ctx: InsightContext, day: DayNutrition | null): DailyObservation[] {
+export function dailyObservations(input: InsightContext, day: DayNutrition | null): DailyObservation[] {
+  const ctx = clipToToday(input);
   const out: DailyObservation[] = [];
   const g = goalsForDate(ctx.goals, ctx.today);
   if (day?.logged && g && day.totals.protein !== null) {
     const pctP = (day.totals.protein / g.protein) * 100;
-    const met = targetMet("protein", day.totals.protein, g.protein);
+    const met = day.complete.protein ? targetMet("protein", day.totals.protein, g.protein) : null;
     out.push({
       id: "protein-today",
-      text: `Protein intake is ${r(pctP)}% of your daily target (${fmt(day.totals.protein, { decimals: 1 })} of ${g.protein} g).`,
+      text: `Protein intake is ${day.complete.protein ? "" : "at least "}${r(pctP)}% of your daily target (${fmt(day.totals.protein, { decimals: 1 })} of ${g.protein} g${day.complete.protein ? "" : "; some entries have no protein value"}).`,
       tone: met ? "positive" : "neutral",
     });
   }
-  const fs = consecutiveBelowTarget(ctx.nutrition.filter((d) => d.date <= ctx.today), "fiber", ctx.goals, ctx.calorieTolerancePct);
+  const fs = consecutiveBelowTarget(ctx.nutrition, "fiber", ctx.goals, ctx.calorieTolerancePct);
   if (fs.count >= 3) {
     out.push({ id: "fiber-streak", text: `Fiber intake has been below target for ${fs.count} consecutive logged days.`, tone: "attention" });
   }

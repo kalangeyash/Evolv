@@ -203,8 +203,8 @@ describe("energy", () => {
     const p = initialProfile(T);
     const m = formulaMaintenance(p, 90, "2026-11-25");
     expect(m.confidence).toBe("insufficient");
-    expect(m.missingInputs).toEqual(expect.arrayContaining(["age or date of birth", "daily activity level"]));
-    const full = formulaMaintenance({ ...p, ageYears: 30, sex: "male", activityLevel: "moderate" }, 90, "2026-11-25");
+    expect(m.missingInputs).toEqual(expect.arrayContaining(["height", "age or date of birth", "daily activity level"]));
+    const full = formulaMaintenance({ ...p, heightCm: 182.9, ageYears: 30, sex: "male", activityLevel: "moderate" }, 90, "2026-11-25");
     // 10×90 + 6.25×182.9 − 5×30 + 5 = 1898 kcal resting; × 1.55 moderate = 2942
     expect(full).toMatchObject({ kcal: 2942, confidence: "estimated" });
     expect(formulaMaintenance({ ...p, maintenanceCaloriesOverride: 2600 }, null, "2026-11-25")).toMatchObject({ kcal: 2600, confidence: "user" });

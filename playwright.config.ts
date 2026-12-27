@@ -24,6 +24,12 @@ export default defineConfig({
     { name: "mobile", use: { ...devices["Pixel 7"] } },
     // WebKit is Safari's engine; this approximates Safari and iOS but is not a real iOS device.
     { name: "webkit-desktop", use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 960 } } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"], viewport: { width: 1280, height: 900 } } },
+    { name: "tablet", use: { ...devices["iPad (gen 7)"] } },
+    // Small iPhone viewports: SE 3rd gen (375 × 667) and the 320 px first-gen SE
+    // as an extreme. WebKit emulation, not real devices.
+    { name: "iphone-small", use: { ...devices["iPhone SE (3rd gen)"] } },
+    { name: "iphone-320", use: { ...devices["iPhone SE"] } },
     { name: "iphone", use: { ...devices["iPhone 14"] } },
   ],
 });

@@ -75,6 +75,16 @@ var EVOLVCore = (function(exports) {
 		"hipCm",
 		"bodyFatPct"
 	];
+	var V3_MEASUREMENT_KEYS = [
+		"neckCm",
+		"shouldersCm",
+		"armLeftCm",
+		"armRightCm",
+		"thighLeftCm",
+		"thighRightCm",
+		"calfLeftCm",
+		"calfRightCm"
+	];
 	// src/lib/utils/ids.ts
 	/**
 	* New record identifier: a random UUID v4, which is the primary-key type in
@@ -116,6 +126,36 @@ var EVOLVCore = (function(exports) {
 			return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 		};
 		return cyrb53(input, 0).toString(16).padStart(14, "0") + cyrb53(input, 2654435769).toString(16).padStart(14, "0");
+	}
+	/**
+	* Deterministic UUID-format id (RFC 9562 version 8, "custom") from a name,
+	* built from four independently seeded cyrb53 hashes (≈ 212 bits before
+	* truncation to 122). Synchronous, so it can replace newId() inside loops.
+	*
+	* Used where retries or concurrent duplicates must produce the SAME id, so
+	* the database's "skip an id that already exists" makes the second write a
+	* no-op. The name must include the user id: ids are global primary keys.
+	*/
+	function derivedUuid(name) {
+		const h = [
+			0,
+			2246822507,
+			3266489909,
+			668265263
+		].map((seed) => hashString(`${seed}|${name}`)).join("").slice(0, 32).split("");
+		h[12] = "8";
+		h[16] = (parseInt(h[16], 16) & 3 | 8).toString(16);
+		const s = h.join("");
+		return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`;
+	}
+	/** A deterministic id sequence rooted at a seed: next("food") → stable ids in call order. */
+	function idSequence(seed) {
+		const counters = /* @__PURE__ */ new Map();
+		return (kind) => {
+			const n = counters.get(kind) ?? 0;
+			counters.set(kind, n + 1);
+			return derivedUuid(`${seed}|${kind}|${n}`);
+		};
 	}
 	-(Math.pow(10, 8) * 24 * 60 * 60 * 1e3);
 	/**
@@ -2697,6 +2737,15 @@ var EVOLVCore = (function(exports) {
 	function toISODate(d) {
 		return format(d, "yyyy-MM-dd");
 	}
+	function isValidTimeZone(tz) {
+		if (typeof tz !== "string" || !tz.trim()) return false;
+		try {
+			new Intl.DateTimeFormat("en-CA", { timeZone: tz });
+			return true;
+		} catch {
+			return false;
+		}
+	}
 	/** Parse "yyyy-MM-dd" as a *local* date (never UTC-shifted). */
 	function fromISODate(s) {
 		const [y, m, d] = s.split("-").map(Number);
@@ -2751,6 +2800,40 @@ var EVOLVCore = (function(exports) {
 		const m = o.getMonth() - b.getMonth();
 		if (m < 0 || m === 0 && o.getDate() < b.getDate()) age--;
 		return age;
+	}
+	var offsetFormats = /* @__PURE__ */ new Map();
+	/** Offset of an IANA zone from UTC at an instant, in minutes (IST = +330). */
+	function zoneOffsetMinutes(instant, tz) {
+		let f = offsetFormats.get(tz);
+		if (!f) {
+			f = new Intl.DateTimeFormat("en-US", {
+				timeZone: tz,
+				hourCycle: "h23",
+				year: "numeric",
+				month: "2-digit",
+				day: "2-digit",
+				hour: "2-digit",
+				minute: "2-digit",
+				second: "2-digit"
+			});
+			offsetFormats.set(tz, f);
+		}
+		const p = Object.fromEntries(f.formatToParts(instant).map((x) => [x.type, x.value]));
+		const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
+		return Math.round((asUtc - Math.floor(instant.getTime() / 1e3) * 1e3) / 6e4);
+	}
+	/**
+	* The UTC instant of a local wall-clock time ("yyyy-MM-dd", "HH:mm") in an IANA
+	* zone, DST-aware. A time skipped by a spring-forward transition resolves to
+	* the same wall-clock distance after the transition (02:30 → 03:30).
+	*/
+	function zonedInstant(date, time, tz) {
+		const [y, m, d] = date.split("-").map(Number);
+		const [h, mi] = time.split(":").map(Number);
+		const wall = Date.UTC(y, m - 1, d, h, mi);
+		let guess = wall - zoneOffsetMinutes(new Date(wall), tz) * 6e4;
+		guess = wall - zoneOffsetMinutes(new Date(guess), tz) * 6e4;
+		return new Date(guess).toISOString();
 	}
 	// src/lib/cloud/errors.ts
 	/**
@@ -3023,9 +3106,20 @@ async getSession() {
 		"wellnessEntries",
 		"supplementEntries",
 		"foodLibrary",
-		"dailyNotes"
+		"dailyNotes",
+		"fitnessGoals",
+		"recipes",
+		"recipeVersions",
+		"mealTemplates",
+		"habits",
+		"habitLogs",
+		"challenges",
+		"insightFeedback",
+		"simulationScenarios",
+		"workoutPlans"
 	];
 	TABLE_NAMES.slice(0, 13);
+	TABLE_NAMES.slice(0, 19);
 	var snake = (k) => k.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
 	var c = (key, kind, col) => ({
 		key,
@@ -3046,9 +3140,10 @@ async getSession() {
 			sql: "profiles",
 			singleton: true,
 			defaults: {
-				primaryGoal: "Body recomposition",
+				primaryGoal: "",
 				timezone: "Asia/Kolkata",
-				currency: "INR"
+				currency: "INR",
+				fitness: {}
 			},
 			cols: [
 				c("displayName", "text"),
@@ -3069,7 +3164,8 @@ async getSession() {
 				c("foodRestrictions", "text"),
 				c("workoutPreferences", "text"),
 				c("targetTimeline", "text"),
-				c("maintenanceCaloriesOverride", "num")
+				c("maintenanceCaloriesOverride", "num"),
+				c("fitness", "json")
 			]
 		},
 		applicationSettings: {
@@ -3269,7 +3365,9 @@ async getSession() {
 				c("name", "text"),
 				c("muscleGroup", "text"),
 				c("order", "int", "sort_order"),
-				c("notes", "text")
+				c("notes", "text"),
+				c("supersetGroup", "text"),
+				c("discomfort", "bool")
 			]
 		},
 		workoutSets: {
@@ -3286,8 +3384,13 @@ async getSession() {
 				c("reps", "int"),
 				c("weightKg", "num"),
 				c("restSec", "num"),
-				c("notes", "text")
-			]
+				c("notes", "text"),
+				c("kind", "text", "set_kind"),
+				c("rpe", "num"),
+				c("rir", "num"),
+				c("durationSec", "num")
+			],
+			defaults: { kind: "working" }
 		},
 		weightEntries: {
 			name: "weightEntries",
@@ -3316,8 +3419,18 @@ async getSession() {
 				c("hipCm", "num"),
 				c("bodyFatPct", "num"),
 				SOURCE,
-				c("note", "text")
-			]
+				c("note", "text"),
+				c("neckCm", "num"),
+				c("shouldersCm", "num"),
+				c("armLeftCm", "num"),
+				c("armRightCm", "num"),
+				c("thighLeftCm", "num"),
+				c("thighRightCm", "num"),
+				c("calfLeftCm", "num"),
+				c("calfRightCm", "num"),
+				c("custom", "json")
+			],
+			defaults: { custom: {} }
 		},
 		hydrationEntries: {
 			name: "hydrationEntries",
@@ -3378,12 +3491,25 @@ async getSession() {
 				keys: ["name", "brand"],
 				ci: true
 			},
+			defaults: {
+				aliases: [],
+				portions: [],
+				foodSource: "user"
+			},
 			cols: [
 				c("name", "text"),
 				c("brand", "text"),
 				c("serving", "text"),
 				...nutrients(),
-				c("notes", "text")
+				c("notes", "text"),
+				c("category", "text"),
+				c("aliases", "arr"),
+				c("per100g", "json", "per100g"),
+				c("portions", "json"),
+				c("densityGPerMl", "num", "density_g_per_ml"),
+				c("foodSource", "text"),
+				c("sourceRef", "text"),
+				c("diet", "json")
 			]
 		},
 		dailyNotes: {
@@ -3392,6 +3518,123 @@ async getSession() {
 			naturalKey: { keys: ["date"] },
 			dateCol: "date",
 			cols: [c("date", "date"), c("note", "text")]
+		},
+		fitnessGoals: {
+			name: "fitnessGoals",
+			sql: "fitness_goals",
+			cols: [
+				c("type", "text"),
+				c("startDate", "date"),
+				c("revisions", "json")
+			]
+		},
+		recipes: {
+			name: "recipes",
+			sql: "recipes",
+			cols: [
+				c("name", "text"),
+				c("currentVersion", "int"),
+				c("archived", "bool"),
+				c("timesPrepared", "int")
+			],
+			defaults: {
+				currentVersion: 1,
+				archived: false,
+				timesPrepared: 0
+			}
+		},
+		recipeVersions: {
+			name: "recipeVersions",
+			sql: "recipe_versions",
+			refs: { recipeId: "recipes" },
+			naturalKey: { keys: ["recipeId", "version"] },
+			cols: [
+				c("recipeId", "text"),
+				c("version", "int"),
+				c("data", "json")
+			]
+		},
+		mealTemplates: {
+			name: "mealTemplates",
+			sql: "meal_templates",
+			cols: [
+				c("name", "text"),
+				c("mealCategory", "text"),
+				c("items", "json")
+			]
+		},
+		habits: {
+			name: "habits",
+			sql: "habits",
+			cols: [
+				c("name", "text"),
+				c("schedule", "json"),
+				c("target", "json"),
+				c("startDate", "date"),
+				c("archivedAt", "date"),
+				c("order", "int", "sort_order")
+			],
+			defaults: { order: 0 }
+		},
+		habitLogs: {
+			name: "habitLogs",
+			sql: "habit_logs",
+			dateCol: "date",
+			refs: { habitId: "habits" },
+			naturalKey: { keys: ["habitId", "date"] },
+			cols: [
+				c("habitId", "text"),
+				c("date", "date"),
+				c("done", "bool"),
+				c("rest", "bool"),
+				c("value", "num")
+			]
+		},
+		challenges: {
+			name: "challenges",
+			sql: "challenges",
+			dateCol: "start_date",
+			cols: [
+				c("kind", "text"),
+				c("name", "text"),
+				c("startDate", "date"),
+				c("endDate", "date"),
+				c("target", "num"),
+				c("unit", "text"),
+				c("competitors", "json"),
+				c("notes", "text")
+			],
+			defaults: { competitors: [] }
+		},
+		insightFeedback: {
+			name: "insightFeedback",
+			sql: "insight_feedback",
+			cols: [
+				c("insightKey", "text"),
+				c("fingerprint", "text"),
+				c("kind", "text"),
+				c("until", "date")
+			]
+		},
+		simulationScenarios: {
+			name: "simulationScenarios",
+			sql: "simulation_scenarios",
+			cols: [c("name", "text"), c("inputs", "json")]
+		},
+		workoutPlans: {
+			name: "workoutPlans",
+			sql: "workout_plans",
+			cols: [
+				c("name", "text"),
+				c("split", "text"),
+				c("active", "bool"),
+				c("days", "json"),
+				c("inputs", "json")
+			],
+			defaults: {
+				active: false,
+				inputs: {}
+			}
 		}
 	};
 	/**
@@ -3586,6 +3829,7 @@ async getSession() {
 	function isOffline() {
 		return typeof navigator !== "undefined" && navigator.onLine === false;
 	}
+	var offlineSink = null;
 	var Tx = class {
 		constructor() {
 			this.ops = [];
@@ -3658,9 +3902,26 @@ async getSession() {
 		get size() {
 			return this.ops.length;
 		}
+		/** Queued for later: no rows are reported as affected yet. */
+		async queue(sink) {
+			await sink(this.snapshot());
+			return [];
+		}
+		/** A serialisable copy for the offline outbox; replaying it keeps the same request id. */
+		snapshot() {
+			return {
+				requestId: this.requestId,
+				ops: structuredClone(this.ops),
+				tables: [...this.touched]
+			};
+		}
 		async commit(opts = {}) {
 			if (!this.ops.length) return [];
-			if (isOffline()) throw new OfflineError();
+			const queue = !opts.preserveTimestamps ? offlineSink : null;
+			if (isOffline()) {
+				if (queue) return this.queue(queue);
+				throw new OfflineError();
+			}
 			const retries = opts.retries ?? 3;
 			const args = {
 				ops: this.ops,
@@ -3676,13 +3937,25 @@ async getSession() {
 				return data ?? [];
 			} catch (err) {
 				const raw = err instanceof TypeError ? toCloudError({ message: err.message }) : err;
-				if (!isNetworkError(raw) || attempt >= retries) throw raw;
+				if (!isNetworkError(raw)) throw raw;
+				if (attempt >= retries) {
+					if (queue) return this.queue(queue);
+					throw raw;
+				}
 				attempt++;
 				await sleep(400 * 3 ** (attempt - 1));
-				if (isOffline()) throw new OfflineError();
+				if (isOffline()) {
+					if (queue) return this.queue(queue);
+					throw new OfflineError();
+				}
 			}
 		}
 	};
+	/** Count of rows affected by the operations on one table. */
+	function affected(results, table, op) {
+		const sql = TABLES[table].sql;
+		return results.filter((r) => r.table === sql && (!op || r.op === op)).reduce((n, r) => n + r.count, 0);
+	}
 	// src/lib/db/repos.ts
 	function assertDate(d, label = "Date") {
 		if (!isISODate(d)) throw new ValidationError(`${label} must be a valid date.`);
@@ -3791,7 +4064,7 @@ async getSession() {
 		});
 		return last ? last.order + 1 : 0;
 	}
-	async function addFoodEntry(input) {
+	async function addFoodEntry(input, opts = {}) {
 		validateFood(input);
 		const now = nowIso();
 		const id = newId("food");
@@ -3801,7 +4074,7 @@ async getSession() {
 			id,
 			order,
 			entryNumber: null,
-			approximateFields: [],
+			approximateFields: opts.approximateFields ?? [],
 			source: "manual",
 			importId: null,
 			corrected: false,
@@ -3969,7 +4242,8 @@ async getSession() {
 			"chestCm",
 			"armCm",
 			"thighCm",
-			"hipCm"
+			"hipCm",
+			...V3_MEASUREMENT_KEYS
 		]) {
 			const v = m[k];
 			if (v != null && (v < 10 || v > 300)) throw new ValidationError(`${k} must be between 10 and 300 cm.`);
@@ -3985,7 +4259,8 @@ async getSession() {
 			m.armCm,
 			m.thighCm,
 			m.hipCm,
-			m.bodyFatPct
+			m.bodyFatPct,
+			...V3_MEASUREMENT_KEYS.map((k) => m[k])
 		].every((v) => v == null)) throw new ValidationError("Enter at least one measurement.");
 		const now = nowIso();
 		const id = newId("m");
@@ -4119,13 +4394,28 @@ async getSession() {
 	}
 	// src/lib/db/seed.ts
 	/**
-	* Initial data supplied by the owner in the EVOLV brief.
-	* Nothing here is invented: unspecified profile fields stay null.
+	* Initial records for a "Start fresh" account.
+	*
+	* V3 (BUG-011): no account inherits anyone's personal measurements or goals.
+	* Height, sex, age and goals stay empty until the user enters them. The
+	* schema requires a first set of positive nutrition targets, so new
+	* accounts get a clearly labelled placeholder version (see
+	* isPlaceholderGoal) that the app asks the user to replace. Existing
+	* accounts are never modified by these defaults.
 	*/
-	/** 6 ft = 72 in = 182.88 cm; stored to one decimal. */
-	var INITIAL_HEIGHT_CM = 182.9;
+	/** Note that marks the placeholder targets of a new account. */
+	var PLACEHOLDER_GOAL_NOTE = "Placeholder targets: set your own in Goals (not a recommendation).";
 	/** Goal versions starting here apply to any backdated day before the first change. */
 	var EPOCH_DATE = "1970-01-01";
+	/** The device's IANA zone when the account is created; Asia/Kolkata if unavailable. */
+	function deviceTimeZone() {
+		try {
+			const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+			return tz && isValidTimeZone(tz) ? tz : "Asia/Kolkata";
+		} catch {
+			return "Asia/Kolkata";
+		}
+	}
 	function initialProfile(now) {
 		return {
 			id: newId(),
@@ -4133,19 +4423,12 @@ async getSession() {
 			dateOfBirth: null,
 			ageYears: null,
 			sex: null,
-			heightCm: INITIAL_HEIGHT_CM,
-			primaryGoal: "Body recomposition",
-			secondaryGoals: [
-				"Fat loss",
-				"Muscle gain",
-				"Improved strength",
-				"Improved cardiovascular fitness",
-				"Better nutrition consistency",
-				"Sustainable lifestyle habits"
-			],
-			activityDevice: "Apple Watch",
-			country: "India",
-			timezone: "Asia/Kolkata",
+			heightCm: null,
+			primaryGoal: "",
+			secondaryGoals: [],
+			activityDevice: null,
+			country: null,
+			timezone: deviceTimeZone(),
 			currency: "INR",
 			fitnessExperience: null,
 			activityLevel: null,
@@ -4163,18 +4446,18 @@ async getSession() {
 		return {
 			id: newId("goal"),
 			effectiveFrom: EPOCH_DATE,
-			calories: 2250,
-			protein: 155,
-			carbs: 220,
-			fat: 70,
-			fiber: 32,
+			calories: 2e3,
+			protein: 100,
+			carbs: 250,
+			fat: 67,
+			fiber: 28,
 			steps: null,
 			moveCalories: null,
 			exerciseMinutes: null,
 			standHours: null,
 			targetWeightKg: null,
 			targetWaistCm: null,
-			note: "Initial working targets (editable; not a medical prescription).",
+			note: PLACEHOLDER_GOAL_NOTE,
 			source: "profile",
 			createdAt: now,
 			updatedAt: now
@@ -6607,9 +6890,10 @@ async getSession() {
 			};
 		});
 	}
-	/** "2026-11-29" + "23:40" → ISO instant, for Asia/Kolkata only (the app's timezone). */
-	function istInstant(date, time) {
-		return (/* @__PURE__ */ new Date(`${date}T${time}:00+05:30`)).toISOString();
+	/** Report timezone → IANA zone. "IST" is common in reports but is not an IANA name. */
+	function reportZone(timezone) {
+		if (!timezone || timezone === "IST") return "Asia/Kolkata";
+		return isValidTimeZone(timezone) ? timezone : null;
 	}
 	function previousDay(date) {
 		const d = /* @__PURE__ */ new Date(`${date}T12:00:00Z`);
@@ -6628,11 +6912,15 @@ async getSession() {
 		});
 		let startAt = null;
 		let endAt = null;
-		if (start && end && date && (!timezone || timezone === "Asia/Kolkata" || timezone === "IST")) {
-			endAt = istInstant(date, end);
-			startAt = istInstant(start < end ? date : previousDay(date), start);
+		const zone = reportZone(timezone);
+		if (start && end && date && zone) {
+			endAt = zonedInstant(date, end, zone);
+			startAt = zonedInstant(start < end ? date : previousDay(date), start, zone);
 			if (durationMin === null) durationMin = Math.round((Date.parse(endAt) - Date.parse(startAt)) / 6e4);
-		}
+		} else if (start && end && date && !zone) ctx.issues.push({
+			level: "info",
+			message: `Timezone “${timezone}” is not recognised, so sleep start and end times were not converted; the duration is kept.`
+		});
 		if (durationMin === null && quality === null && !startAt) return null;
 		return {
 			startAt,
@@ -7088,6 +7376,14 @@ async getSession() {
 		if (looksLikeJsonReport(text)) return parseJsonReport(text, opts);
 		return normalizeReport(parseReportStructure(text), opts);
 	}
+	// src/lib/cloud/session.ts
+	/** The signed-in user's id. Throws when signed out. */
+	async function currentUserId$1() {
+		const { data } = await getSupabase().auth.getSession();
+		const id = data.session?.user.id;
+		if (!id) throw new Error("Sign in to continue.");
+		return id;
+	}
 	// src/lib/import/plan.ts
 	/** Fields an update may change, compared to decide "same" vs "update". */
 	var UPDATABLE_FOOD_FIELDS = [
@@ -7268,6 +7564,26 @@ async getSession() {
 	async function getImport(importId) {
 		return selectById("dailyImports", importId);
 	}
+	/**
+	* The name every id of one import is derived from (BUG-008).
+	*
+	* Two commits of the same report, against the same starting state of the
+	* day, by the same user, get the same ids. The database skips inserts whose
+	* id already exists, so a second device (or a repeated tap after a lost
+	* response) cannot add the day's meals twice. Any difference (text, mode,
+	* user, or the imports already on that date) gives different ids, so
+	* legitimate re-imports, replace and merge are unaffected.
+	*/
+	function importSeed(o) {
+		return [
+			"evolv-import",
+			o.userId,
+			o.date,
+			o.contentHash,
+			o.mode,
+			[...o.priorImportIds].sort().join(",")
+		].join("|");
+	}
 	var ImportBlockedError = class extends Error {
 		constructor(message) {
 			super(message);
@@ -7294,6 +7610,17 @@ async getSession() {
 		if (!validation.canImport) throw new ImportBlockedError(validation.errors.map((e) => e.message).join(" "));
 		const date = report.metadata.date;
 		const now = nowIso();
+		const [userId, priorImports] = await Promise.all([currentUserId$1(), selectAll("dailyImports", {
+			fields: ["status"],
+			where: (q) => q.eq("date", date)
+		})]);
+		const newId = idSequence(importSeed({
+			userId,
+			date,
+			contentHash: contentHash(rawText),
+			mode,
+			priorImportIds: priorImports.map((i) => i.id)
+		}));
 		const importId = newId("imp");
 		const included = report.entries.filter((e) => e.include);
 		const workouts = report.workouts.filter((w) => w.include);
@@ -7565,8 +7892,21 @@ async getSession() {
 				result.updated.weight = true;
 			}
 		}
-		if (report.extras) await addExtras(tx, report, date, importId, now, result);
-		await tx.commit();
+		if (report.extras) await addExtras(tx, report, date, importId, now, result, newId);
+		if (affected(await tx.commit(), "dailyImports", "insert") === 0) {
+			result.alreadySaved = true;
+			result.added = {
+				food: 0,
+				workouts: 0,
+				activity: false,
+				weight: false
+			};
+			result.updated = {
+				food: 0,
+				activity: false,
+				weight: false
+			};
+		}
 		return result;
 	}
 	/**
@@ -7574,7 +7914,7 @@ async getSession() {
 	* Each is "latest wins" for rows a report created; rows entered by hand are
 	* never overwritten (wellness, one row per day, only has its blanks filled).
 	*/
-	async function addExtras(tx, report, date, importId, now, result) {
+	async function addExtras(tx, report, date, importId, now, result, newId) {
 		const x = report.extras;
 		const tag = importNoteTag(importId);
 		const onDate = (table, want) => want ? selectAll(table, { where: (q) => q.eq("date", date) }) : Promise.resolve([]);
@@ -7724,30 +8064,64 @@ async getSession() {
 		};
 	}
 	/**
-	* Whether a day's intake "met" a nutrient target. These rules are shown in
-	* the Goals screen so the definition is never hidden:
+	* The band around a target that counts as "met", as a fraction of the target.
+	* These rules are shown in the Goals screen so the definition is never hidden:
 	* - calories: within ±tolerance% of target
-	* - protein, fiber: at least 95% of target (more is fine)
+	* - protein, fiber: at least 95% of target (more is fine; no upper limit)
 	* - carbs, fat: within ±10% of target
 	*/
-	function targetMet(key, consumed, target, calorieTolerancePct = 5) {
-		if (consumed === null || target === null || target <= 0) return null;
-		const ratio = consumed / target;
+	function goalBand(key, calorieTolerancePct = 5) {
 		switch (key) {
-			case "calories": return Math.abs(ratio - 1) * 100 <= calorieTolerancePct;
+			case "calories": return {
+				lower: calorieTolerancePct / 100,
+				upper: calorieTolerancePct / 100
+			};
 			case "protein":
-			case "fiber": return ratio >= .95;
-			default: return Math.abs(ratio - 1) <= .1;
+			case "fiber": return {
+				lower: .05,
+				upper: null
+			};
+			default: return {
+				lower: .1,
+				upper: .1
+			};
 		}
 	}
-	function progressState(key, consumed, target, calorieTolerancePct = 5) {
-		if (consumed === null || target === null || target <= 0) return "unknown";
-		const ratio = consumed / target;
-		const band = key === "calories" ? calorieTolerancePct / 100 : key === "protein" || key === "fiber" ? .05 : .1;
-		if (key === "protein" || key === "fiber") return ratio >= 1 - band ? ratio > 1.1 ? "above" : "within" : "below";
-		if (ratio < 1 - band) return "below";
-		if (ratio > 1 + band) return "above";
+	/**
+	* Relative tolerance for floating-point boundary comparisons. 1900 / 2000
+	* is exactly 95%, but `Math.abs(0.95 - 1) * 100` is 5.000000000000004 in
+	* binary floating point; comparing against limits computed from the target
+	* with a tiny relative epsilon makes exact limits inclusive. 1e-9 of a
+	* 2,000 kcal target is 0.000002 kcal, far below any meaningful difference.
+	*/
+	var REL_EPSILON = 1e-9;
+	var usable = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+	/**
+	* Shared, numerically reliable comparison of a value with a target band.
+	* Limits are inclusive: a value exactly on a limit is "within".
+	* Non-finite or negative values and non-positive targets are "unknown".
+	*/
+	function compareToTarget(key, consumed, target, calorieTolerancePct = 5) {
+		if (!usable(consumed) || !usable(target) || target <= 0) return "unknown";
+		const band = goalBand(key, calorieTolerancePct);
+		const eps = target * REL_EPSILON;
+		if (consumed < target * (1 - band.lower) - eps) return "below";
+		if (band.upper !== null && consumed > target * (1 + band.upper) + eps) return "above";
 		return "within";
+	}
+	/** Whether a day's intake "met" a nutrient target (see goalBand). Null when unknown. */
+	function targetMet(key, consumed, target, calorieTolerancePct = 5) {
+		const c = compareToTarget(key, consumed, target, calorieTolerancePct);
+		return c === "unknown" ? null : c === "within";
+	}
+	/**
+	* Progress-bar state. Agrees with targetMet by construction: "within" ⇔ met,
+	* except protein and fiber, which also show "above" past +10% (still met).
+	*/
+	function progressState(key, consumed, target, calorieTolerancePct = 5) {
+		const c = compareToTarget(key, consumed, target, calorieTolerancePct);
+		if ((key === "protein" || key === "fiber") && c === "within" && consumed > target * 1.1 + target * REL_EPSILON) return "above";
+		return c;
 	}
 	// src/lib/analytics/stats.ts
 	/** Small numeric helpers that treat null as "no data", never as zero. */
@@ -7806,6 +8180,18 @@ async getSession() {
 		fat: null,
 		fiber: null
 	});
+	function nutrientCoverage(d, k) {
+		if (!d.logged) return null;
+		if (d.complete[k]) return "complete";
+		return d.totals[k] === null ? "missing" : "partial";
+	}
+	var allKeys = (v) => ({
+		calories: v,
+		protein: v,
+		carbs: v,
+		fat: v,
+		fiber: v
+	});
 	/** Sum a day's entries. A nutrient no entry supplies stays null (not 0). */
 	function sumFood(entries) {
 		const totals = emptyTotals();
@@ -7832,21 +8218,29 @@ async getSession() {
 	}
 	function dayNutrition(date, entries, override) {
 		const { totals, missing } = sumFood(entries);
-		if (override && override.mode === "reported") return {
-			date,
-			logged: true,
-			totals: { ...override.totals },
-			source: "reported",
-			entryCount: entries.length,
-			missing
-		};
+		if (override && override.mode === "reported") {
+			const complete = allKeys(false);
+			for (const k of NUTRIENT_KEYS) complete[k] = typeof override.totals[k] === "number";
+			return {
+				date,
+				logged: true,
+				totals: { ...override.totals },
+				source: "reported",
+				entryCount: entries.length,
+				missing,
+				complete
+			};
+		}
+		const complete = allKeys(false);
+		if (entries.length) for (const k of NUTRIENT_KEYS) complete[k] = missing[k] === 0 && totals[k] !== null;
 		return {
 			date,
 			logged: entries.length > 0,
 			totals,
 			source: entries.length ? "entries" : "none",
 			entryCount: entries.length,
-			missing
+			missing,
+			complete
 		};
 	}
 	/** One DayNutrition per calendar day in [start, end], including unlogged days. */
@@ -7866,12 +8260,24 @@ async getSession() {
 		const targetMetDays = {};
 		const highest = {};
 		const lowest = {};
+		const coverage = {};
 		for (const k of NUTRIENT_KEYS) {
-			const m = mean(logged.map((d) => d.totals[k]));
+			const full = logged.filter((d) => d.complete[k]);
+			coverage[k] = {
+				complete: full.length,
+				partial: 0,
+				missing: 0
+			};
+			for (const d of logged) {
+				const c = nutrientCoverage(d, k);
+				if (c === "partial") coverage[k].partial++;
+				else if (c === "missing") coverage[k].missing++;
+			}
+			const m = mean(full.map((d) => d.totals[k]));
 			averages[k] = m === null ? null : Math.round(m * 10) / 10;
 			let met = 0;
 			let of = 0;
-			for (const d of logged) {
+			for (const d of full) {
 				const g = goalsForDate(goals, d.date);
 				const r = targetMet(k, d.totals[k], g ? g[k] : null, calorieTolerancePct);
 				if (r !== null) {
@@ -7883,8 +8289,8 @@ async getSession() {
 				met,
 				of
 			};
-			highest[k] = maxBy(logged, (d) => d.totals[k]);
-			lowest[k] = minBy(logged, (d) => d.totals[k]);
+			highest[k] = maxBy(full, (d) => d.totals[k]);
+			lowest[k] = minBy(full, (d) => d.totals[k]);
 		}
 		return {
 			start: series[0]?.date ?? "",
@@ -7894,13 +8300,15 @@ async getSession() {
 			averages,
 			targetMetDays,
 			highest,
-			lowest
+			lowest,
+			coverage
 		};
 	}
 	/**
 	* Consecutive *logged* days, counting back from the most recent logged day,
-	* on which the nutrient was below target. Unlogged days are skipped, not
-	* counted as failures.
+	* on which the nutrient was below target. Unlogged days (and logged days with
+	* no value at all) are skipped, not counted as failures. A partial day is not
+	* evidence either way, so it ends the run.
 	*/
 	function consecutiveBelowTarget(series, key, goals, calorieTolerancePct = 5) {
 		let count = 0;
@@ -7908,6 +8316,7 @@ async getSession() {
 		for (let i = series.length - 1; i >= 0; i--) {
 			const d = series[i];
 			if (!d.logged || d.totals[key] === null) continue;
+			if (!d.complete[key]) break;
 			const g = goalsForDate(goals, d.date);
 			if (targetMet(key, d.totals[key], g ? g[key] : null, calorieTolerancePct) === false) {
 				count++;
@@ -8242,8 +8651,18 @@ async getSession() {
 		if (reps === 1) return weightKg;
 		return Math.round(weightKg * (1 + reps / 30) * 10) / 10;
 	}
+	function progressPoint(date, ss) {
+		const weights = ss.map((s) => s.weightKg).filter((w) => w !== null);
+		const e1 = ss.map((s) => estimateOneRepMax(s.weightKg, s.reps)).filter((v) => v !== null);
+		return {
+			date,
+			topWeight: weights.length ? Math.max(...weights) : null,
+			bestE1RM: e1.length ? Math.max(...e1) : null,
+			volume: volumeOf(ss).volume
+		};
+	}
 	function exerciseRecords(sessions, exercises, sets) {
-		const sessionDate = new Map(sessions.map((s) => [s.id, s.date]));
+		const sessionById = new Map(sessions.map((s) => [s.id, s]));
 		const setsByExercise = /* @__PURE__ */ new Map();
 		for (const s of sets) {
 			const l = setsByExercise.get(s.workoutExerciseId);
@@ -8252,8 +8671,8 @@ async getSession() {
 		}
 		const byName = /* @__PURE__ */ new Map();
 		for (const ex of exercises) {
-			const date = sessionDate.get(ex.sessionId);
-			if (!date) continue;
+			const session = sessionById.get(ex.sessionId);
+			if (!session) continue;
 			const key = ex.name.trim().toLowerCase();
 			const g = byName.get(key) ?? {
 				name: ex.name,
@@ -8261,7 +8680,8 @@ async getSession() {
 				items: []
 			};
 			g.items.push({
-				date,
+				session,
+				date: session.date,
 				sets: setsByExercise.get(ex.id) ?? []
 			});
 			byName.set(key, g);
@@ -8270,17 +8690,26 @@ async getSession() {
 			const rec = {
 				name: g.name,
 				muscleGroup: g.muscleGroup,
-				sessions: g.items.length,
+				sessions: new Set(g.items.map((it) => it.session.id)).size,
+				blocks: g.items.length,
 				totalSets: 0,
 				maxWeight: null,
 				maxReps: null,
 				bestE1RM: null,
-				progression: []
+				progression: [],
+				sessionProgression: []
 			};
 			const byDate = /* @__PURE__ */ new Map();
+			const bySession = /* @__PURE__ */ new Map();
 			for (const it of g.items) {
 				rec.totalSets += it.sets.length;
 				byDate.set(it.date, [...byDate.get(it.date) ?? [], ...it.sets]);
+				const bs = bySession.get(it.session.id) ?? {
+					session: it.session,
+					sets: []
+				};
+				bs.sets.push(...it.sets);
+				bySession.set(it.session.id, bs);
 				for (const s of it.sets) {
 					if (s.weightKg !== null && (!rec.maxWeight || s.weightKg > rec.maxWeight.weightKg)) rec.maxWeight = {
 						weightKg: s.weightKg,
@@ -8301,18 +8730,19 @@ async getSession() {
 					};
 				}
 			}
-			rec.progression = [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, ss]) => {
-				const weights = ss.map((s) => s.weightKg).filter((w) => w !== null);
-				const e1 = ss.map((s) => estimateOneRepMax(s.weightKg, s.reps)).filter((v) => v !== null);
-				return {
-					date,
-					topWeight: weights.length ? Math.max(...weights) : null,
-					bestE1RM: e1.length ? Math.max(...e1) : null,
-					volume: volumeOf(ss).volume
-				};
-			});
+			rec.progression = [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, ss]) => progressPoint(date, ss));
+			rec.sessionProgression = [...bySession.values()].sort((a, b) => compareSessions(a.session, b.session)).map(({ session, sets: ss }) => ({
+				...progressPoint(session.date, ss),
+				sessionId: session.id,
+				startTime: session.startTime,
+				sets: ss.length
+			}));
 			return rec;
 		}).sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name));
+	}
+	/** Chronological order of sessions: date, then start time (untimed last), then creation. */
+	function compareSessions(a, b) {
+		return a.date.localeCompare(b.date) || (a.startTime ?? "99:99").localeCompare(b.startTime ?? "99:99") || a.createdAt.localeCompare(b.createdAt);
 	}
 	/** Working sets per muscle group (sets logged for exercises in that group). */
 	function muscleGroupDistribution(exercises, sets) {
@@ -8378,7 +8808,40 @@ async getSession() {
 		start: s[0]?.date ?? "",
 		end: s[s.length - 1]?.date ?? ""
 	});
-	function generateInsights(ctx) {
+	/**
+	* Insights describe what already happened, so every input is clipped to
+	* `today` (BUG-007): a future-dated record, whether planned or mistyped, is never
+	* evidence. Exercises and sets follow their sessions.
+	*/
+	function clipToToday(ctx) {
+		const t = ctx.today;
+		const sessions = ctx.sessions.filter((s) => s.date <= t);
+		const ids = new Set(sessions.map((s) => s.id));
+		return {
+			...ctx,
+			nutrition: ctx.nutrition.filter((d) => d.date <= t),
+			food: ctx.food.filter((f) => f.date <= t),
+			activity: ctx.activity.filter((a) => a.date <= t),
+			weights: ctx.weights.filter((w) => w.date <= t),
+			measurements: ctx.measurements.filter((m) => m.date <= t),
+			sessions,
+			exercises: ctx.exercises.filter((e) => ids.has(e.sessionId)),
+			sets: ctx.sets.filter((x) => ids.has(x.sessionId))
+		};
+	}
+	/**
+	* "a 150 g target" when one target applied to every day of the window,
+	* otherwise "targets of 140–160 g (as in force each day)" (BUG-013).
+	*/
+	function targetLabel(days, goals, key, unit) {
+		const values = [...new Set(days.map((d) => goalsForDate(goals, d.date)?.[key]).filter((v) => typeof v === "number"))].sort((a, b) => a - b);
+		if (!values.length) return "no target";
+		const f = (v) => `${fmt(v)}${unit === "kcal" ? " kcal" : ` ${unit}`}`;
+		if (values.length === 1) return `a ${f(values[0])} target`;
+		return `targets of ${fmt(values[0])}–${f(values[values.length - 1])} (as in force each day)`;
+	}
+	function generateInsights(input) {
+		const ctx = clipToToday(input);
 		const out = [];
 		const last14 = window(ctx.nutrition, ctx.today, 14);
 		const p14 = periodNutrition(last14, ctx.goals, ctx.calorieTolerancePct);
@@ -8390,7 +8853,7 @@ async getSession() {
 				id: "protein-below",
 				title: "Protein is often below target",
 				observation: `Protein reached at least 95% of target on ${pm.met} of ${pm.of} logged days.`,
-				evidence: `Average ${fmt(p14.averages.protein, { decimals: 1 })} g/day against a ${g.protein} g target.`,
+				evidence: `Average ${fmt(p14.averages.protein, { decimals: 1 })} g/day against ${targetLabel(last14, ctx.goals, "protein", "g")}.`,
 				range: range$1(last14),
 				why: "Consistent protein intake supports muscle retention and gain during recomposition.",
 				action: "Add one protein-dense item to the meal that is usually lightest in protein (curd, paneer, eggs, dal, chicken or a whey serving).",
@@ -8401,7 +8864,7 @@ async getSession() {
 				id: "protein-consistent",
 				title: "Protein target met consistently",
 				observation: `Protein reached at least 95% of target on ${pm.met} of ${pm.of} logged days.`,
-				evidence: `Average ${fmt(p14.averages.protein, { decimals: 1 })} g/day against a ${g.protein} g target.`,
+				evidence: `Average ${fmt(p14.averages.protein, { decimals: 1 })} g/day against ${targetLabel(last14, ctx.goals, "protein", "g")}.`,
 				range: range$1(last14),
 				why: "This consistency is one of the strongest nutrition habits for recomposition.",
 				action: "Keep the current pattern; no change needed.",
@@ -8415,7 +8878,7 @@ async getSession() {
 			id: "fiber-low",
 			title: "Fiber is consistently low",
 			observation: `Fiber reached target on ${fm.met} of ${fm.of} logged days.`,
-			evidence: `Average ${fmt(p14.averages.fiber, { decimals: 1 })} g/day against ${g.fiber} g.${fiberStreak.count >= 3 ? ` Below target on the last ${fiberStreak.count} logged days.` : ""}`,
+			evidence: `Average ${fmt(p14.averages.fiber, { decimals: 1 })} g/day against ${targetLabel(last14, ctx.goals, "fiber", "g")}.${fiberStreak.count >= 3 ? ` Below target on the last ${fiberStreak.count} logged days.` : ""}`,
 			range: range$1(last14),
 			why: "Fiber supports digestion and fullness, which makes a sustainable calorie target easier to hold.",
 			action: "Add a vegetable side, a bowl of dal or sprouts, or swap one refined grain for a whole grain.",
@@ -8436,18 +8899,21 @@ async getSession() {
 			tone: "neutral",
 			area: "nutrition"
 		});
-		if (p14.loggedDays >= MIN_LOGGED_DAYS && p14.averages.calories !== null && g) {
-			const complete = last14.filter((d) => d.logged && d.missing.calories === 0 && d.totals.calories !== null);
-			const avg = mean(complete.map((d) => d.totals.calories));
-			if (avg !== null && complete.length >= MIN_LOGGED_DAYS) {
-				const diffPct = (avg - g.calories) / g.calories * 100;
+		if (p14.loggedDays >= MIN_LOGGED_DAYS && g) {
+			const complete = last14.filter((d) => d.logged && d.complete.calories).map((d) => ({
+				d,
+				target: goalsForDate(ctx.goals, d.date)?.calories ?? null
+			})).filter((x) => typeof x.target === "number" && x.target > 0);
+			if (complete.length >= MIN_LOGGED_DAYS) {
+				const avg = mean(complete.map((x) => x.d.totals.calories));
+				const diffPct = mean(complete.map((x) => (x.d.totals.calories - x.target) / x.target * 100));
 				if (Math.abs(diffPct) >= 10) {
 					const above = diffPct > 0;
 					out.push({
 						id: "calories-vs-target",
 						title: above ? "Average intake is above your calorie target" : "Average intake is well below your calorie target",
-						observation: `Average logged intake is ${fmt(avg)} kcal, ${Math.abs(r(diffPct))}% ${above ? "above" : "below"} the ${fmt(g.calories)} kcal target.`,
-						evidence: `${complete.length} days with complete calorie logs.`,
+						observation: `Average logged intake is ${fmt(avg)} kcal; on average each day was ${Math.abs(r(diffPct))}% ${above ? "above" : "below"} ${targetLabel(complete.map((x) => x.d), ctx.goals, "calories", "kcal")}.`,
+						evidence: `${complete.length} days with complete calorie logs, each compared with the target in force that day.`,
 						range: range$1(last14),
 						why: above ? "A persistent surplus usually shows up as a rising weight trend over several weeks." : "Eating far below target for long periods can make training recovery and muscle retention harder.",
 						action: above ? "Look at which meals vary most from day to day, and plan portions for those first. Small, sustainable adjustments work better than large cuts." : "Check that every meal is being logged. If it is, consider bringing intake closer to target rather than cutting further.",
@@ -8625,19 +9091,20 @@ async getSession() {
 		return out;
 	}
 	/** Short statements for the Overview, each computed from stored records. */
-	function dailyObservations(ctx, day) {
+	function dailyObservations(input, day) {
+		const ctx = clipToToday(input);
 		const out = [];
 		const g = goalsForDate(ctx.goals, ctx.today);
 		if (day?.logged && g && day.totals.protein !== null) {
 			const pctP = day.totals.protein / g.protein * 100;
-			const met = targetMet("protein", day.totals.protein, g.protein);
+			const met = day.complete.protein ? targetMet("protein", day.totals.protein, g.protein) : null;
 			out.push({
 				id: "protein-today",
-				text: `Protein intake is ${r(pctP)}% of your daily target (${fmt(day.totals.protein, { decimals: 1 })} of ${g.protein} g).`,
+				text: `Protein intake is ${day.complete.protein ? "" : "at least "}${r(pctP)}% of your daily target (${fmt(day.totals.protein, { decimals: 1 })} of ${g.protein} g${day.complete.protein ? "" : "; some entries have no protein value"}).`,
 				tone: met ? "positive" : "neutral"
 			});
 		}
-		const fs = consecutiveBelowTarget(ctx.nutrition.filter((d) => d.date <= ctx.today), "fiber", ctx.goals, ctx.calorieTolerancePct);
+		const fs = consecutiveBelowTarget(ctx.nutrition, "fiber", ctx.goals, ctx.calorieTolerancePct);
 		if (fs.count >= 3) out.push({
 			id: "fiber-streak",
 			text: `Fiber intake has been below target for ${fs.count} consecutive logged days.`,
@@ -8757,7 +9224,7 @@ async getSession() {
 			weightChangeKg: null
 		});
 		if (days.length < 14) return fail(["at least 14 days in the selected range"]);
-		const logged = days.filter((d) => d.logged && d.totals.calories !== null && d.missing.calories === 0);
+		const logged = days.filter((d) => d.logged && d.complete.calories);
 		const start = days[0].date;
 		const end = days[days.length - 1].date;
 		const span = daysBetween(start, end) + 1;
@@ -8795,7 +9262,7 @@ async getSession() {
 			confidence: "insufficient",
 			reason: "No calorie intake logged for this day."
 		};
-		if (day.missing.calories > 0 && day.source === "entries") return {
+		if (!day.complete.calories) return {
 			intake: day.totals.calories,
 			maintenance: m.kcal,
 			balance: null,
@@ -14875,6 +15342,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 	* transaction deletes this account's records and inserts the backup's. If
 	* anything fails, the transaction rolls back and your current data stays.
 	*/
+	config({ jitless: true });
 	var BACKUP_FORMAT = "evolv-backup";
 	async function createBackup() {
 		const ownerId = await currentUserId();
@@ -14886,8 +15354,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 		}
 		return {
 			format: BACKUP_FORMAT,
-			formatVersion: 2,
-			schemaVersion: 2,
+			formatVersion: 3,
+			schemaVersion: 3,
 			appVersion: "2.0.0",
 			exportedAt: nowIso(),
 			ownerId,
@@ -15000,6 +15468,64 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 		...base,
 		date: isoDate,
 		note: string()
+	}), looseObject({
+		...base,
+		type: string(),
+		startDate: isoDate,
+		revisions: array(looseObject({
+			effectiveFrom: isoDate,
+			status: string(),
+			title: string()
+		})).min(1)
+	}), looseObject({
+		...base,
+		name: string().min(1),
+		currentVersion: number().int().positive()
+	}), looseObject({
+		...base,
+		recipeId: string().min(1),
+		version: number().int().positive(),
+		data: looseObject({ ingredients: array(unknown()) })
+	}), looseObject({
+		...base,
+		name: string().min(1),
+		items: array(unknown()).min(1)
+	}), looseObject({
+		...base,
+		name: string().min(1),
+		schedule: looseObject({ kind: _enum([
+			"daily",
+			"weekdays",
+			"weekly"
+		]) }),
+		startDate: isoDate
+	}), looseObject({
+		...base,
+		habitId: string().min(1),
+		date: isoDate
+	}), looseObject({
+		...base,
+		name: string().min(1),
+		startDate: isoDate,
+		endDate: isoDate,
+		target: number().positive()
+	}), looseObject({
+		...base,
+		insightKey: string().min(1),
+		kind: _enum([
+			"dismissed",
+			"snoozed",
+			"helpful",
+			"irrelevant"
+		])
+	}), looseObject({
+		...base,
+		name: string().min(1),
+		inputs: looseObject({})
+	}), looseObject({
+		...base,
+		name: string().min(1),
+		days: array(unknown()).min(1)
 	});
 	function csvCell(v) {
 		if (v === null || v === void 0) return "";

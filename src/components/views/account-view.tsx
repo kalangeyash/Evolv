@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { DeleteAccountCard } from "@/components/v3/delete-account-card";
 import { KeyRound, LogOut, MonitorSmartphone, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { getSupabase } from "@/lib/supabase/client";
@@ -93,13 +94,14 @@ export function AccountView() {
             <p>Passwords are handled by Supabase Auth and never stored by EVOLV. The browser keeps only a session token, which you can revoke with “Sign out everywhere”.</p>
             {SIGNUP_ENABLED ? (
               <Callout tone="info" title="Registration is open">
-                For single-owner use, turn off new sign-ups in Supabase (Authentication → Sign In / Providers → “Allow new users to sign up”) and rebuild with NEXT_PUBLIC_EVOLV_ALLOW_SIGNUP=false. See DEPLOYMENT.md.
+                For single-owner use, turn off new sign-ups in Supabase (Authentication → Sign In / Providers → “Allow new users to sign up”) and rebuild with <code className="break-all">NEXT_PUBLIC_EVOLV_ALLOW_SIGNUP=false</code>. See DEPLOYMENT.md.
               </Callout>
             ) : (
               <p>Registration is closed in this build (single-owner mode).</p>
             )}
           </CardBody>
         </Card>
+        <DeleteAccountCard />
       </div>
       <ConfirmDialog
         open={globalOpen}
