@@ -140,7 +140,7 @@ See PERFORMANCE.md (median of 5 runs, seeded synthetic data):
 | `pnpm test` | **385 passed, 9 skipped** (30 files: 28 passed, 2 skipped, namely the private-fixture suite and the opt-in perf suite) |
 | `pnpm test:cloud` | **253 passed, 1 skipped** (7 files) |
 | `pnpm test:e2e` | **223 passed, 9 skipped by design** (232 = 29 tests × 8 projects; the skips are the desktop-only service-worker test and the mobile-only overflow test), 9.7 min |
-| `pnpm build:ios-core --check` | Current |
+| `pnpm build:ios-core --check` | Current after `fix/ios-core-bundle`. **Correction:** it was stale in 699d682 and 2842b5d (merged in PR #7), because `repos.ts` changed without a rebuild. iOS CI caught it (`bundle` job). |
 | `swift run evolv-sync-checks` | **45/45** |
 | Fresh migration apply | A separate throwaway stack (`evolv-v3-fresh`, ports 553xx): all 4 migrations applied to an empty database without error, then the full cloud suite against it gave **253 passed, 1 skipped**. The stack was then removed. |
 | `pnpm audit --prod` | No known vulnerabilities |

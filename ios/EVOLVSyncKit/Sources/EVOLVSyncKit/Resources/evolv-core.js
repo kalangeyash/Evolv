@@ -75,6 +75,16 @@ var EVOLVCore = (function(exports) {
 		"hipCm",
 		"bodyFatPct"
 	];
+	var V3_MEASUREMENT_KEYS = [
+		"neckCm",
+		"shouldersCm",
+		"armLeftCm",
+		"armRightCm",
+		"thighLeftCm",
+		"thighRightCm",
+		"calfLeftCm",
+		"calfRightCm"
+	];
 	// src/lib/utils/ids.ts
 	/**
 	* New record identifier: a random UUID v4, which is the primary-key type in
@@ -4232,7 +4242,8 @@ async getSession() {
 			"chestCm",
 			"armCm",
 			"thighCm",
-			"hipCm"
+			"hipCm",
+			...V3_MEASUREMENT_KEYS
 		]) {
 			const v = m[k];
 			if (v != null && (v < 10 || v > 300)) throw new ValidationError(`${k} must be between 10 and 300 cm.`);
@@ -4248,7 +4259,8 @@ async getSession() {
 			m.armCm,
 			m.thighCm,
 			m.hipCm,
-			m.bodyFatPct
+			m.bodyFatPct,
+			...V3_MEASUREMENT_KEYS.map((k) => m[k])
 		].every((v) => v == null)) throw new ValidationError("Enter at least one measurement.");
 		const now = nowIso();
 		const id = newId("m");
@@ -15330,6 +15342,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 	* transaction deletes this account's records and inserts the backup's. If
 	* anything fails, the transaction rolls back and your current data stays.
 	*/
+	config({ jitless: true });
 	var BACKUP_FORMAT = "evolv-backup";
 	async function createBackup() {
 		const ownerId = await currentUserId();
