@@ -8,9 +8,9 @@ name: EVOLV iOS
 on:
   push:
     branches: [main, development]
-    paths: ["ios/**", "src/lib/**", "src/native/**", "scripts/build-ios-core.mjs", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "src/lib/**", "src/native/**", "scripts/build-ios-core.mjs", "scripts/3d/**", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["ios/**", "src/lib/**", "src/native/**", "scripts/build-ios-core.mjs", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "src/lib/**", "src/native/**", "scripts/build-ios-core.mjs", "scripts/3d/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:

@@ -29,6 +29,7 @@ struct MoreView: View {
                 link("Account", "key", Theme.muted, detail: model.session?.email) { AccountView() }
                 link("Data & export", "externaldrive", Theme.muted) { DataView() }
                 link("Settings", "gearshape", Theme.muted) { AppSettingsView() }
+                if Exercise3DModel.shared.catalog != nil { link("3D demonstrations", "cube.transparent", Theme.muted) { Exercise3DSettingsView() } }
                 if let site = model.websiteURL {
                     Button { Platform.open(site) } label: { Label("Open EVOLV on the web", systemImage: "safari") }.foregroundStyle(Theme.accent)
                 }
@@ -453,7 +454,8 @@ struct AppSettingsView: View {
                 .evolvRow()
                 Section("About") {
                     LabeledContent("Version", value: Platform.appVersion)
-                    Text("EVOLV stores your records only in your EVOLV account. This iPhone keeps your sign-in (in the Keychain) and Apple Health sync position; no analytics, no advertising.")
+                    NavigationLink("Third-party licences") { LicensesView() }
+                    Text("EVOLV stores your records only in your EVOLV account. This iPhone keeps your sign-in (in the Keychain) and Apple Health sync position, plus your 3D demonstration settings, favourites and downloads; no analytics, no advertising.")
                         .font(.footnote).foregroundStyle(Theme.muted)
                 }
                 .evolvRow()

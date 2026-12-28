@@ -1,0 +1,683 @@
+{
+  "comment": "Reviewed by hand against the EVOLV guide text and the rendered previews (docs/3d-exercises/EXERCISE_MAPPING.md). `aliases` lists only names that mean exactly this demonstration; names that mean another movement point there instead. Never add a guess: leave `animation` null and say why.",
+  "guides": {
+    "bench-press": {
+      "animation": "barbell-bench-press",
+      "aliases": [
+        "barbell bench",
+        "flat bench",
+        "bench",
+        "flat bench press",
+        "flat barbell bench press"
+      ]
+    },
+    "dumbbell-bench-press": {
+      "animation": "dumbbell-bench-press",
+      "aliases": [
+        "db bench",
+        "db press",
+        "db bench press",
+        "flat dumbbell press",
+        "flat dumbbell bench press"
+      ]
+    },
+    "incline-dumbbell-press": {
+      "animation": "dumbbell-incline-bench-press",
+      "aliases": [
+        "incline db",
+        "incline db press",
+        "incline dumbbell bench press"
+      ],
+      "elsewhere": {
+        "incline press": null
+      }
+    },
+    "push-up": {
+      "animation": "push-up",
+      "aliases": [
+        "pushup",
+        "press-up",
+        "push ups",
+        "pushups",
+        "press ups"
+      ]
+    },
+    "machine-chest-press": {
+      "animation": "machine-chest-press",
+      "aliases": [
+        "chest press",
+        "chest press machine"
+      ]
+    },
+    "cable-fly": {
+      "animation": "cable-pec-fly",
+      "aliases": [
+        "cable crossover",
+        "cable flye",
+        "cable chest fly"
+      ],
+      "elsewhere": {
+        "fly": null,
+        "pec fly": "machine-pec-fly"
+      }
+    },
+    "pull-up": {
+      "animation": "pull-ups",
+      "aliases": [
+        "pullup",
+        "pullups",
+        "pull up"
+      ],
+      "elsewhere": {
+        "chin-up": "chin-ups",
+        "chinup": "chin-ups"
+      }
+    },
+    "lat-pulldown": {
+      "animation": "lat-pulldown",
+      "aliases": [
+        "pulldown",
+        "lat pull",
+        "lat pull down",
+        "cable pulldown"
+      ]
+    },
+    "barbell-row": {
+      "animation": "barbell-bent-over-row",
+      "aliases": [
+        "bent over row",
+        "bb row",
+        "bent over barbell row"
+      ]
+    },
+    "dumbbell-row": {
+      "animation": "dumbbell-single-arm-row",
+      "aliases": [
+        "db row",
+        "single arm row",
+        "dumbbell row",
+        "one arm row",
+        "single arm dumbbell row"
+      ]
+    },
+    "seated-cable-row": {
+      "animation": "machine-seated-cable-row",
+      "aliases": [
+        "cable row",
+        "seated row",
+        "seated cable rows"
+      ]
+    },
+    "band-row": {
+      "animation": null,
+      "reason": "Different body position: the EVOLV guide is seated or anchored at chest height, upstream's band row is bent over with the band under the feet.",
+      "elsewhere": {
+        "band row": null
+      }
+    },
+    "band-pulldown": {
+      "animation": "band-kneeling-pulldown",
+      "aliases": [
+        "band lat pulldown",
+        "band pulldown"
+      ]
+    },
+    "deadlift": {
+      "animation": "barbell-deadlift",
+      "aliases": [
+        "conventional deadlift",
+        "dl",
+        "deadlifts"
+      ]
+    },
+    "overhead-press": {
+      "animation": "barbell-overhead-press",
+      "aliases": [
+        "military press",
+        "ohp",
+        "barbell shoulder press",
+        "standing overhead press",
+        "standing barbell press"
+      ]
+    },
+    "dumbbell-shoulder-press": {
+      "animation": "dumbbell-seated-overhead-press",
+      "aliases": [
+        "shoulder press",
+        "db shoulder press",
+        "seated press",
+        "seated shoulder press",
+        "seated dumbbell shoulder press",
+        "seated dumbbell press"
+      ],
+      "elsewhere": {
+        "standing dumbbell shoulder press": "standing-dumbbell-overhead-press",
+        "standing shoulder press": "standing-dumbbell-overhead-press"
+      }
+    },
+    "landmine-press": {
+      "animation": "single-arm-landmine-press",
+      "reason": "The EVOLV guide presses with one hand at the shoulder; upstream's plain landmine press uses both hands.",
+      "elsewhere": {
+        "half kneeling landmine": null
+      }
+    },
+    "lateral-raise": {
+      "animation": "dumbbell-lateral-raise",
+      "aliases": [
+        "side raise",
+        "side lateral raise",
+        "lat raise",
+        "lateral raises",
+        "side raises"
+      ],
+      "variants": {
+        "cables": "cable-low-single-arm-lateral-raise",
+        "resistance-bands": "band-lateral-raise"
+      }
+    },
+    "face-pull": {
+      "animation": "cable-rope-face-pulls",
+      "aliases": [
+        "rope face pull",
+        "face pulls",
+        "cable face pull"
+      ],
+      "variants": {
+        "resistance-bands": "band-high-face-pull"
+      }
+    },
+    "reverse-fly": {
+      "animation": "dumbbell-rear-delt-fly",
+      "aliases": [
+        "rear delt fly",
+        "bent over fly",
+        "reverse fly",
+        "dumbbell reverse fly",
+        "bent over reverse fly"
+      ]
+    },
+    "dumbbell-curl": {
+      "animation": "dumbbell-curl",
+      "aliases": [
+        "bicep curl",
+        "biceps curl",
+        "db curl",
+        "curl",
+        "bicep curls",
+        "dumbbell bicep curl",
+        "dumbbell curls"
+      ]
+    },
+    "barbell-curl": {
+      "animation": "barbell-curl",
+      "aliases": [
+        "bb curl",
+        "barbell bicep curl",
+        "barbell curls"
+      ],
+      "elsewhere": {
+        "ez bar curl": null
+      }
+    },
+    "cable-curl": {
+      "animation": "cable-bar-curl",
+      "aliases": [
+        "cable bicep curl",
+        "cable curls"
+      ]
+    },
+    "band-curl": {
+      "animation": "band-curl",
+      "aliases": [
+        "band bicep curl",
+        "resistance band bicep curl"
+      ]
+    },
+    "hammer-curl": {
+      "animation": "dumbbell-hammer-curl",
+      "aliases": [
+        "neutral grip curl",
+        "hammer curls"
+      ]
+    },
+    "triceps-pushdown": {
+      "animation": "cable-bar-pushdown",
+      "aliases": [
+        "tricep pushdown",
+        "cable pushdown",
+        "triceps push down",
+        "tricep pushdowns",
+        "cable tricep pushdown"
+      ],
+      "elsewhere": {
+        "rope pushdown": "cable-rope-pushdown",
+        "rope tricep pushdown": "cable-rope-pushdown"
+      }
+    },
+    "overhead-triceps-extension": {
+      "animation": "dumbbell-seated-overhead-tricep-extension",
+      "aliases": [
+        "overhead extension",
+        "overhead tricep extension",
+        "dumbbell overhead tricep extension"
+      ],
+      "variants": {
+        "cables": "cable-rope-overhead-tricep-extension"
+      },
+      "elsewhere": {
+        "french press": null
+      }
+    },
+    "band-pushdown": {
+      "animation": null,
+      "reason": "Upstream has no band pushdown (only band kickbacks, another movement)."
+    },
+    "close-grip-push-up": {
+      "animation": null,
+      "reason": "Ambiguous: upstream has diamond, incline close-grip and dumbbell close-grip push-ups, none with the hands flat under the shoulders.",
+      "elsewhere": {
+        "diamond push-up": "diamond-push-ups",
+        "triceps push-up": null
+      }
+    },
+    "farmer-carry": {
+      "animation": "dumbbell-farmer-carry",
+      "aliases": [
+        "farmers walk",
+        "farmer walk",
+        "farmers carry",
+        "farmer carry"
+      ],
+      "variants": {
+        "kettlebell": "kettlebell-farmers-carry"
+      },
+      "elsewhere": {
+        "loaded carry": null
+      }
+    },
+    "back-squat": {
+      "animation": "barbell-squat",
+      "aliases": [
+        "squat",
+        "barbell squat",
+        "bb squat",
+        "squats",
+        "barbell back squat"
+      ]
+    },
+    "goblet-squat": {
+      "animation": "dumbbell-goblet-squat",
+      "aliases": [],
+      "variants": {
+        "kettlebell": "kettlebell-goblet-squat"
+      },
+      "elsewhere": {
+        "kettlebell squat": "kettlebell-goblet-squat",
+        "db squat": "dumbbell-squat"
+      }
+    },
+    "bodyweight-squat": {
+      "animation": "bodyweight-squat",
+      "aliases": [
+        "air squat",
+        "air squats",
+        "bodyweight squats"
+      ]
+    },
+    "leg-press": {
+      "animation": "machine-leg-press",
+      "aliases": [
+        "machine leg press",
+        "45 degree leg press"
+      ]
+    },
+    "split-squat": {
+      "animation": "bulgarian-split-squat",
+      "aliases": [
+        "rear foot elevated split squat",
+        "bss",
+        "bulgarian split squats"
+      ],
+      "variants": {
+        "dumbbells": "dumbbell-bulgarian-split-squat"
+      },
+      "elsewhere": {
+        "split squat": null
+      }
+    },
+    "walking-lunge": {
+      "animation": "walking-lunge",
+      "aliases": [
+        "walking lunges"
+      ],
+      "variants": {
+        "dumbbells": "dumbbell-walking-lunges"
+      },
+      "elsewhere": {
+        "lunge": "forward-lunge",
+        "lunges": "forward-lunge"
+      }
+    },
+    "romanian-deadlift": {
+      "animation": "barbell-romanian-deadlift",
+      "aliases": [
+        "rdl",
+        "rdls",
+        "barbell rdl"
+      ],
+      "elsewhere": {
+        "stiff leg deadlift": "barbell-stiff-leg-deadlifts"
+      }
+    },
+    "hip-thrust": {
+      "animation": "barbell-hip-thrust",
+      "aliases": [
+        "hip thrusts"
+      ],
+      "elsewhere": {
+        "glute bridge": "glute-bridge"
+      }
+    },
+    "leg-extension": {
+      "animation": "machine-leg-extension",
+      "aliases": [
+        "knee extension",
+        "leg extensions"
+      ]
+    },
+    "leg-curl": {
+      "animation": "lying-leg-curl",
+      "aliases": [
+        "hamstring curl",
+        "leg curls",
+        "lying leg curl"
+      ],
+      "reason": "The EVOLV guide describes the lying machine (keep the hips down). A plain \"hamstring curl\" is upstream's standing cable version, so the guide wins that name.",
+      "elsewhere": {
+        "seated leg curl": "seated-leg-curl"
+      }
+    },
+    "calf-raise": {
+      "animation": "standing-calf-raise-machine",
+      "aliases": [
+        "calf raises",
+        "calves",
+        "calf raise",
+        "standing calf raises"
+      ],
+      "reason": "Shown on the machine, one of the guide's own options; upstream has no two-leg bodyweight version on a step."
+    },
+    "plank": {
+      "animation": "front-plank-on-elbows",
+      "aliases": [
+        "front plank",
+        "elbow plank",
+        "forearm plank",
+        "planks"
+      ]
+    },
+    "dead-bug": {
+      "animation": "dead-bug",
+      "aliases": [
+        "deadbug",
+        "dead bugs"
+      ]
+    },
+    "hanging-knee-raise": {
+      "animation": "hanging-knee-raises",
+      "aliases": [
+        "hanging knee raises"
+      ],
+      "elsewhere": {
+        "hanging leg raise": "hanging-leg-raise",
+        "knee raise": null
+      }
+    },
+    "cable-crunch": {
+      "animation": "kneeling-cable-crunch",
+      "aliases": [
+        "cable crunches"
+      ]
+    },
+    "brisk-walk": {
+      "animation": null,
+      "reason": "Upstream has no level walk; its only treadmill walk is on an incline.",
+      "elsewhere": {
+        "incline walk": "incline-treadmill-walk",
+        "walk": null,
+        "walking": null
+      }
+    },
+    "cycling": {
+      "animation": "indoor-cycling-spin-bike",
+      "aliases": [
+        "bike",
+        "spin",
+        "indoor cycling",
+        "stationary cycling",
+        "exercise bike"
+      ],
+      "elsewhere": {
+        "cycling": null
+      }
+    },
+    "jog": {
+      "animation": "long-run",
+      "aliases": [
+        "jogging",
+        "jog",
+        "run",
+        "running"
+      ],
+      "reason": "Same outdoor running movement at an easy pace."
+    },
+    "joint-warm-up": {
+      "animation": null,
+      "reason": "A routine of several movements, not one exercise.",
+      "elsewhere": {
+        "warm up": null,
+        "warmup": null
+      }
+    },
+    "hip-flexor-stretch": {
+      "animation": "half-kneeling-hip-flexor-rock",
+      "reason": "Same position and direction; the demonstration rocks in and out of the stretch instead of holding it.",
+      "aliases": [
+        "hip flexor stretch"
+      ],
+      "elsewhere": {
+        "couch stretch": null
+      }
+    },
+    "thoracic-rotation": {
+      "animation": "open-book-rotation",
+      "aliases": [
+        "open book"
+      ],
+      "elsewhere": {
+        "thoracic rotation": null
+      }
+    }
+  },
+  "names": {
+    "incline bench press": "barbell-incline-bench-press",
+    "incline barbell bench press": "barbell-incline-bench-press",
+    "incline bench": "barbell-incline-bench-press",
+    "decline bench press": "decline-barbell-bench-press",
+    "close grip bench press": "barbell-close-grip-bench-press",
+    "close grip bench": "barbell-close-grip-bench-press",
+    "chin ups": "chin-ups",
+    "wide grip pulldown": "wide-grip-lat-pulldown",
+    "close grip pulldown": "narrow-pulldown",
+    "close grip lat pulldown": "narrow-pulldown",
+    "front squat": "front-squat",
+    "barbell front squat": "front-squat",
+    "hack squat": "machine-hack-squat",
+    "hack squat machine": "machine-hack-squat",
+    "sumo deadlift": "sumo-deadlift",
+    "trap bar deadlift": "trap-bar-deadlift",
+    "hex bar deadlift": "trap-bar-deadlift",
+    "rack pull": "barbell-rack-pull",
+    "single leg rdl": "single-legged-romanian-deadlifts",
+    "dips": "parallel-bar-dips",
+    "dip": "parallel-bar-dips",
+    "tricep dips": "parallel-bar-dips",
+    "bench dip": "bench-dips",
+    "dumbbell fly": "dumbbell-chest-fly",
+    "dumbbell flyes": "dumbbell-chest-fly",
+    "incline dumbbell fly": "dumbbell-incline-chest-fly",
+    "pec deck": "machine-pec-fly",
+    "machine fly": "machine-pec-fly",
+    "chest fly machine": "machine-pec-fly",
+    "arnold press": "arnold-press",
+    "front raise": "dumbbell-front-raise",
+    "front raises": "dumbbell-front-raise",
+    "cable lateral raise": "cable-low-single-arm-lateral-raise",
+    "upright row": "barbell-upright-row",
+    "shrugs": "dumbbell-shrug",
+    "shrug": "dumbbell-shrug",
+    "concentration curl": "dumbbell-concentration-curl",
+    "incline dumbbell curl": "dumbbell-incline-curl",
+    "skull crushers": "barbell-skullcrusher",
+    "skullcrusher": "barbell-skullcrusher",
+    "skull crusher": "barbell-skullcrusher",
+    "tricep kickback": "dumbbell-tricep-kickback",
+    "wrist curl": "dumbbell-wrist-curl",
+    "nordic curl": "nordic-hamstring-curl",
+    "good morning": "good-mornings",
+    "back extensions": "back-extension",
+    "hyperextension": "back-extension",
+    "hip abduction": "machine-hip-abduction",
+    "hip adduction": "machine-hip-adduction",
+    "step up": "bodyweight-step-up",
+    "step ups": "bodyweight-step-up",
+    "reverse lunge": "bodyweight-reverse-lunge",
+    "side lunge": "bodyweight-alternating-lateral-lunge",
+    "calf press": "calf-press",
+    "crunch": "crunches",
+    "situp": "sit-up",
+    "sit ups": "sit-up",
+    "situps": "sit-up",
+    "russian twist": "bodyweight-russian-twist",
+    "russian twists": "bodyweight-russian-twist",
+    "bicycle crunch": "bicycle-crunches",
+    "leg raise": "lying-straight-leg-raise",
+    "leg raises": "lying-straight-leg-raise",
+    "side plank": "elbow-side-plank",
+    "mountain climbers": "mountain-climber",
+    "wood chop": "cable-wood-chopper",
+    "toes to bar": "toes-to-bar",
+    "kettlebell swings": "kettlebell-swing",
+    "burpees": "burpee",
+    "box jumps": "box-jump",
+    "jumping jacks": "jumping-jack",
+    "skipping": "jump-rope",
+    "power clean": "power-clean-no-overhead-press",
+    "clean and jerk": "barbell-clean-and-jerk",
+    "snatch": "barbell-snatch",
+    "turkish get up": "kettlebell-turkish-get-up",
+    "treadmill": "treadmill-run",
+    "rowing machine": "steady-state-rowing-machine",
+    "rower": "steady-state-rowing-machine",
+    "stair master": "stair-climber",
+    "stairmaster": "stair-climber",
+    "elliptical trainer": "elliptical",
+    "t bar row": "machine-plate-loaded-t-bar-row",
+    "swimming": "freestyle-swim",
+    "dumbbell lunge": "dumbbell-alternating-forward-lunge",
+    "barbell lunge": "alternating-barbell-forward-lunges",
+    "dumbbell lunges": "dumbbell-alternating-forward-lunge",
+    "barbell lunges": "alternating-barbell-forward-lunges"
+  },
+  "equipment": {
+    "belt-squat": [
+      "machines"
+    ],
+    "reverse-hack-squat": [
+      "machines"
+    ],
+    "seated-leg-curl": [
+      "machines"
+    ],
+    "lying-leg-curl": [
+      "machines"
+    ],
+    "single-leg-press": [
+      "machines"
+    ],
+    "bodyweight-deadlift": [
+      "bodyweight"
+    ],
+    "romanian-deadlift-hamstring-sweeps": [
+      "bodyweight"
+    ],
+    "chest-supported-t-bar-row": [
+      "machines"
+    ],
+    "hang-power-clean": [
+      "barbell"
+    ],
+    "hang-clean": [
+      "barbell"
+    ],
+    "hang-snatch": [
+      "barbell"
+    ],
+    "barbell-banded-back-squat": [
+      "barbell",
+      "resistance-bands"
+    ],
+    "machine-seated-cable-row": [
+      "cables",
+      "machines"
+    ],
+    "machine-cable-v-bar-push-downs": [
+      "cables"
+    ],
+    "pallof-press": [
+      "resistance-bands"
+    ],
+    "inverted-row": [
+      "bodyweight",
+      "rack"
+    ],
+    "band-high-face-pull": [
+      "resistance-bands"
+    ],
+    "seated-ankle-circles": [
+      "bodyweight"
+    ],
+    "seated-chin-tuck-neck-retraction": [
+      "bodyweight"
+    ],
+    "seated-lateral-neck-flexion-hold": [
+      "bodyweight"
+    ],
+    "seated-pelvic-tilt-anterior-posterior": [
+      "bodyweight"
+    ],
+    "seated-shoulder-rolls-scapular-retraction": [
+      "bodyweight"
+    ],
+    "seated-thoracic-extension-chest-opener": [
+      "bodyweight"
+    ],
+    "seated-wrist-extensor-stretch": [
+      "bodyweight"
+    ],
+    "seated-wrist-flexor-stretch": [
+      "bodyweight"
+    ]
+  },
+  "movement": {
+    "snatch-grip-deadlift": "Hinge",
+    "dumbbell-suitcase-carry": "Carry",
+    "kettlebell-suitcase-carry": "Carry"
+  },
+  "titles": {
+    "hamstring-curl": "Standing Cable Hamstring Curl",
+    "landmine-press": "Two-Arm Landmine Press",
+    "band-row": "Bent-Over Band Row"
+  }
+}

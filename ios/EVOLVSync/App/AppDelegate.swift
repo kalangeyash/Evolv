@@ -8,6 +8,24 @@ import EVOLVSyncKit
 /// deliver new data and calls them right after) and the background refresh
 /// task handler (iOS requires it to be registered during launch).
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// EVOLV is portrait, except while a 3D demonstration fills the screen.
+    private static var landscape = false
+
+    static func allowLandscape(_ on: Bool) {
+        landscape = on
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            if !on { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
+            for window in scene.windows {
+                var top = window.rootViewController
+                while let c = top { c.setNeedsUpdateOfSupportedInterfaceOrientations(); top = c.presentedViewController }
+            }
+        }
+    }
+
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        Self.landscape ? .allButUpsideDown : .portrait
+    }
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let env = AppEnvironment.shared
         _ = BGTaskScheduler.shared.register(forTaskWithIdentifier: AppEnvironment.refreshTaskID, using: nil) { task in

@@ -48,3 +48,6 @@ next-env.d.ts
 /src/test/fixtures/private/*
 !/src/test/fixtures/private/README.md
 !.env.example
+
+# 3D exercise files: 290 MB, downloaded and verified by `pnpm 3d:sync`
+/public/exercise3d/

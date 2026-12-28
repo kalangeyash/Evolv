@@ -39,7 +39,7 @@ final class AppModel {
     }
 
     var screen: Screen = .loading
-    var session: AuthSession?
+    var session: AuthSession? { didSet { Exercise3DModel.shared.use(user: session?.userID) } }
     var errorMessage: String?
     /// Shown on Sign in after the session ended elsewhere.
     var notice: String?

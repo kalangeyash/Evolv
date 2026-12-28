@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils/cn";
 import { InstallGuide } from "@/components/install-guide";
 import { isIOS, isStandalone, notificationsSupported } from "@/lib/utils/platform";
 import { OfflineSettingsCard } from "@/components/v3/offline-sync";
+import { Exercise3DSettings } from "@/components/exercise3d/settings-3d";
 
 export function SettingsView() {
   const settings = useSettings();
@@ -131,6 +132,7 @@ export function SettingsView() {
         </Card>
         <CloudCard />
         <OfflineSettingsCard />
+        <Exercise3DSettings />
       </div>
     </div>
   );

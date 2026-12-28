@@ -23,6 +23,7 @@ export function SheetContent({
   children,
   className,
   footer,
+  onEscapeKeyDown,
 }: {
   side?: "bottom" | "left" | "right";
   title: React.ReactNode;
@@ -31,11 +32,14 @@ export function SheetContent({
   children: React.ReactNode;
   className?: string;
   footer?: React.ReactNode;
+  /** Call preventDefault to keep the sheet open, e.g. while something inside it is full screen. */
+  onEscapeKeyDown?: (e: KeyboardEvent) => void;
 }) {
   return (
     <D.Portal>
       <D.Overlay className="fixed inset-0 z-[var(--z-overlay)] bg-black/55 data-[state=open]:animate-fade" />
       <D.Content
+        onEscapeKeyDown={onEscapeKeyDown}
         className={cn(
           "fixed z-[var(--z-overlay)] flex flex-col border-line bg-surface shadow-[var(--shadow-pop)] focus:outline-none",
           side === "bottom" && "inset-x-0 bottom-0 max-h-[88dvh] rounded-t-[var(--radius-xl)] border-t data-[state=open]:animate-sheet-up",

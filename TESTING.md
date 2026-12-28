@@ -5,6 +5,7 @@
 | Unit | `pnpm test` | Parser, normalisation, validation, fingerprints (including weigh-in header layouts); nutrition, body, activity, workout, energy, insight and metric analytics; search; UI primitives. jsdom, no network. |
 | Cloud integration | `pnpm db:start` once, then `pnpm test:cloud` | Runs against a **real Supabase stack** (Postgres 17, Auth, PostgREST, Realtime in Docker). No mocks. Covered in the table below. |
 | End-to-end | build against the local stack (below), then `pnpm test:e2e` | **Production static export** under `/Evolv` on desktop Chrome, Pixel 7, desktop Safari (WebKit) and iPhone 14 (WebKit). Each test signs in as a new user. |
+| 3D exercises | `pnpm test:3d`, `pnpm 3d:validate`, `ios/scripts/ui-tests.sh` | Mapping, files, playback and downloads; every clip on both bodies with every mistake; the native player in the iOS Simulator. Browser tests are in `e2e/exercise3d.spec.ts`. See [docs/3d-exercises/TESTING.md](docs/3d-exercises/TESTING.md) |
 | Types / lint | `pnpm typecheck`, `pnpm lint` | `tsc --noEmit`; ESLint (Next.js core-web-vitals + TypeScript) |
 
 What the cloud integration suite covers:

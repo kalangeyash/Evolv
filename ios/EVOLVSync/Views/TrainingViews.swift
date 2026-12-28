@@ -20,6 +20,12 @@ struct TrainingView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 }
+                if tab == 0, Exercise3DModel.shared.catalog != nil {
+                    Section {
+                        NavigationLink { ExerciseDemoLibraryView() } label: { Label { Text("Exercise guides in 3D").foregroundStyle(Theme.text) } icon: { Image(systemName: "cube.transparent").foregroundStyle(Theme.accent) } }
+                    }
+                    .evolvRow()
+                }
                 switch tab {
                 case 0: sessions(t)
                 case 1: records(t)
@@ -157,6 +163,10 @@ struct WorkoutDetailView: View {
                 }
                 .evolvRow()
             }
+            let demos = session.exercises.compactMap { Exercise3DModel.shared.catalog?.resolve(name: $0.name) }
+            if !demos.isEmpty, Exercise3DModel.isSupported {
+                Section { ExerciseDownloadButton(label: session.name, list: Array(Set(demos))) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            }
             ForEach(session.exercises) { ex in
                 Section {
                     ForEach(ex.sets) { s in
@@ -169,7 +179,11 @@ struct WorkoutDetailView: View {
                     }
                     if let n = ex.notes { Text(n).font(.caption).foregroundStyle(Theme.muted) }
                 } header: {
-                    Text([ex.name, ex.muscleGroup].compactMap { $0 }.joined(separator: " · "))
+                    HStack {
+                        Text([ex.name, ex.muscleGroup].compactMap { $0 }.joined(separator: " · "))
+                        Spacer()
+                        ExerciseDemoButton(name: ex.name)
+                    }
                 }
                 .evolvRow()
             }
@@ -222,6 +236,8 @@ struct ExerciseDraft: Identifiable, Equatable {
 struct WorkoutEditorView: View {
     let session: WorkoutSession?
     var date: String
+    /// Exercises to begin a new workout with.
+    var start: [ExerciseDraft] = []
     var onSaved: () -> Void = {}
     @Environment(DataStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -229,7 +245,7 @@ struct WorkoutEditorView: View {
     @State private var name = ""
     @State private var type: WorkoutType = .strength
     @State private var day = Day.today
-    @State private var start: String? = Day.nowTime()
+    @State private var startTime: String? = Day.nowTime()
     @State private var duration = ""
     @State private var distance = ""
     @State private var calories = ""
@@ -246,7 +262,7 @@ struct WorkoutEditorView: View {
                     TextField("Name (e.g. Push day, 5 km run)", text: $name).plainTextEntry()
                     Picker("Type", selection: $type) { ForEach(WorkoutType.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) } }
                     DayPicker(label: "Date", date: $day)
-                    TimeField(label: "Start time", time: $start)
+                    TimeField(label: "Start time", time: $startTime)
                 }
                 .evolvRow()
                 Section("Stats") {
@@ -260,7 +276,8 @@ struct WorkoutEditorView: View {
                     Section {
                         HStack {
                             TextField("Exercise", text: $ex.name)
-                            Button { picking = ex.id } label: { Image(systemName: "books.vertical") }.accessibilityLabel("Choose from library")
+                            ExerciseDemoButton(name: ex.name)
+                            Button { picking = ex.id } label: { Image(systemName: "books.vertical") }.buttonStyle(.borderless).accessibilityLabel("Choose from library")
                         }
                         ForEach($ex.sets) { $set in
                             HStack {
@@ -319,12 +336,15 @@ struct WorkoutEditorView: View {
         guard !loaded else { return }
         loaded = true
         day = date
-        if date != Day.today { start = nil }
-        guard let s = session else { return }
+        if date != Day.today { startTime = nil }
+        guard let s = session else {
+            exercises = start
+            return
+        }
         name = s.name
         type = s.type
         day = s.date
-        start = s.startTime
+        startTime = s.startTime
         duration = Fmt.input(s.durationMin)
         distance = Fmt.input(s.distanceKm)
         calories = Fmt.input(s.calories)
@@ -342,7 +362,7 @@ struct WorkoutEditorView: View {
         let km = type == .strength ? nil : num(distance)
         let draft: [String: Any?] = [
             "date": day,
-            "startTime": start,
+            "startTime": startTime,
             "name": name.trimmingCharacters(in: .whitespaces),
             "type": type.rawValue,
             "durationMin": d,
@@ -389,15 +409,20 @@ struct ExercisePicker: View {
                     ForEach(groups.keys.sorted(), id: \.self) { g in
                         Section(g) {
                             ForEach(groups[g] ?? []) { def in
-                                Button {
-                                    pick(def)
-                                    dismiss()
-                                } label: {
-                                    HStack {
-                                        Text(def.name).foregroundStyle(Theme.text)
-                                        Spacer()
-                                        if let e = def.equipment { Text(e).font(.caption).foregroundStyle(Theme.faint) }
+                                HStack {
+                                    Button {
+                                        pick(def)
+                                        dismiss()
+                                    } label: {
+                                        HStack {
+                                            Text(def.name).foregroundStyle(Theme.text)
+                                            Spacer()
+                                            if let e = def.equipment { Text(e).font(.caption).foregroundStyle(Theme.faint) }
+                                        }
+                                        .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.borderless)
+                                    ExerciseDemoButton(name: def.name, equipment: def.equipment)
                                 }
                             }
                         }
@@ -427,12 +452,17 @@ struct ExerciseLibraryView: View {
                 ForEach(groups.keys.sorted(), id: \.self) { g in
                     Section(g) {
                         ForEach(groups[g] ?? []) { def in
-                            Button { editing = def } label: {
-                                HStack {
-                                    Text(def.name).foregroundStyle(Theme.text)
-                                    Spacer()
-                                    Text([def.equipment, def.category].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.faint)
+                            HStack {
+                                Button { editing = def } label: {
+                                    HStack {
+                                        Text(def.name).foregroundStyle(Theme.text)
+                                        Spacer()
+                                        Text([def.equipment, def.category].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.faint)
+                                    }
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.borderless)
+                                ExerciseDemoButton(name: def.name, equipment: def.equipment)
                             }
                             .swipeActions {
                                 Button(role: .destructive) {
@@ -548,6 +578,7 @@ struct ExerciseProgressView: View {
                 }
             }
         }
+        .toolbar { ToolbarItem(placement: .primaryAction) { ExerciseDemoButton(name: record.name) } }
         .navigationTitle(record.name)
         .inlineNavigationTitle()
     }

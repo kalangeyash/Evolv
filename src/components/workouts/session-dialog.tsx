@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { Plus, Trash2, X } from "lucide-react";
 import type { ExerciseDefinition, ISODate, WorkoutExercise, WorkoutSession, WorkoutSet, WorkoutType } from "@/lib/db/types";
 import { WORKOUT_TYPES } from "@/lib/db/types";
@@ -11,6 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea, numToInput, parseInputNumber } from "@/components/ui/input";
 import { volumeOf } from "@/lib/analytics/workouts";
 import { fmt } from "@/lib/utils/format";
+
+// This dialog is part of every page (quick add); the demonstrations load when it opens.
+const DemoButton = dynamic(() => import("@/components/exercise3d/demo-sheet").then((m) => m.DemoButton), { ssr: false });
+const DemoSheet = dynamic(() => import("@/components/exercise3d/demo-sheet").then((m) => m.DemoSheet), { ssr: false });
 
 type SetRow = { reps: string; weightKg: string; restSec: string };
 type ExRow = { key: string; exerciseId: string | null; name: string; muscleGroup: string; notes: string; sets: SetRow[] };
@@ -41,6 +46,7 @@ export function SessionDialog({
   const [rows, setRows] = React.useState<ExRow[]>([]);
   const [err, setErr] = React.useState<string | null>(null);
   const [confirmDel, setConfirmDel] = React.useState(false);
+  const [demo, setDemo] = React.useState<number | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -192,6 +198,7 @@ export function SessionDialog({
                             <option key={m}>{m}</option>
                           ))}
                         </Select>
+                        <DemoButton name={r.name} onOpen={() => setDemo(ri)} />
                         <Button size="icon" variant="ghost" aria-label={`Remove ${r.name || "exercise"}`} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
                           <Trash2 />
                         </Button>
@@ -247,6 +254,8 @@ export function SessionDialog({
                 </Button>
               </div>
             ) : null}
+
+            <DemoSheet queue={rows} index={demo} onIndex={setDemo} onClose={() => setDemo(null)} returnLabel="Back to log" />
 
             <Field label="Notes" htmlFor="ws-notes" className="mt-4">
               <Textarea id="ws-notes" rows={2} value={f.notes} onChange={setField("notes")} />
