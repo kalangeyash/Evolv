@@ -34,6 +34,16 @@ jobs:
       # The iOS app runs src/lib through this committed bundle; it must match the source.
       - name: iOS EVOLV Core bundle is current
         run: pnpm build:ios-core --check
+      # Catalog, licences and mapping are generated from the pinned upstream release.
+      - uses: actions/cache@v4
+        with:
+          path: public/exercise3d
+          key: exercise3d-${{ hashFiles('scripts/3d/upstream.json', 'scripts/3d/assets.lock.json', 'scripts/3d/previews.mjs') }}
+      - run: pnpm 3d:sync
+      - name: 3D catalog and mapping are current
+        run: pnpm 3d:generate --check
+      - name: Every 3D demonstration plays
+        run: pnpm 3d:validate
 
   # Auth, Row Level Security, transactions, sync, migration and backup tests
   # run against a real (throwaway) Supabase stack inside the runner. They
@@ -66,6 +76,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # About 300 MB, from the pinned upstream commit, checked against committed hashes.
+      - uses: actions/cache@v4
+        with:
+          path: public/exercise3d
+          key: exercise3d-${{ hashFiles('scripts/3d/upstream.json', 'scripts/3d/assets.lock.json', 'scripts/3d/previews.mjs') }}
+      - run: pnpm 3d:sync
       - name: Build static export
         run: pnpm build
         env:

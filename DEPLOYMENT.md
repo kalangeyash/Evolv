@@ -57,6 +57,10 @@ Development happens on `development`; merging a PR into `main` migrates the data
 
 Migrations must stay backward compatible with the site that is live while they run (add tables and nullable columns; do not drop or rename in the same release), because the old site keeps serving until the deploy finishes.
 
+### 3D exercise files
+
+The workflow runs `pnpm 3d:sync` before the build: about 300 MB from the pinned upstream commit, each file checked against `scripts/3d/assets.lock.json`, cached between runs. The published site grows to about 310 MB (GitHub Pages allows 1 GB, and 100 GB of traffic a month). To build locally with demonstrations, run `pnpm 3d:sync` once. Details and traffic estimates: [docs/3d-exercises/ASSET_PIPELINE.md](docs/3d-exercises/ASSET_PIPELINE.md).
+
 ### How the subpath works
 
 `BASE_PATH=/<repo>` drives `basePath`/`assetPrefix`, the manifest, the service worker (`/<repo>/sw.js`, scope `/<repo>/`) and internal links. `trailingSlash: true` emits `route/index.html`, so refreshing any page works without rewrites. Auth emails redirect to `<origin><BASE_PATH>/login/` and `/reset-password/`, so those must be allowed in step 1.3.

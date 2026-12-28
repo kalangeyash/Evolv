@@ -564,6 +564,7 @@ public func runAllChecks() async -> Bool {
 
     // MARK: EVOLV Core (the website's domain layer in JavaScriptCore)
 
+    await exercise3DChecks(r)
     await runCoreChecks(r)
 
     print("\(r.passed) passed, \(r.failures.count) failed")

@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { OfflineSync } from "@/components/v3/offline-sync";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,6 +23,8 @@ import { useUI } from "@/stores/ui-store";
 import { NotConfiguredView } from "./auth-views";
 import { signOut, useAuth } from "./auth-provider";
 import { BackupNotifier, ThemeSync } from "@/components/providers";
+
+const OfflineDemos = dynamic(() => import("@/components/exercise3d/offline-demos"), { ssr: false });
 
 /** Pages reachable without signing in. Everything else requires a session. */
 export const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password", "/reset-password"];
@@ -84,6 +87,7 @@ function AccountGate({ children }: { children: React.ReactNode }) {
           <p className="text-[13.5px] text-muted">
             EVOLV keeps your data in your private cloud account, not on this device, so it needs an internet connection to load. Your data is safe. EVOLV will continue as soon as you reconnect.
           </p>
+          <OfflineDemos />
         </div>
       </div>
     );

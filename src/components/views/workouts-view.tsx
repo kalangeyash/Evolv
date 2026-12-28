@@ -19,6 +19,7 @@ import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { EmptyState, EstimateBadge, LoadingBlock, SourceBadge } from "@/components/ui/feedback";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DemoButton, DemoSheet } from "@/components/exercise3d/demo-sheet";
 import { Stat } from "@/components/ui/stat";
 import { ChartOrTable } from "@/components/ui/chart-or-table";
 import { ChartFrame, ChartTooltip, Legend } from "@/components/ui/chart";
@@ -325,6 +326,7 @@ function Library({ library }: { library: ExerciseDefinition[] }) {
   const { run, busy } = useAction();
   const [edit, setEdit] = React.useState<ExerciseDefinition | "new" | null>(null);
   const [del, setDel] = React.useState<ExerciseDefinition | null>(null);
+  const [demo, setDemo] = React.useState<number | null>(null);
   const [form, setForm] = React.useState({ name: "", muscleGroup: "Chest", equipment: "", category: "compound" as ExerciseDefinition["category"] });
   React.useEffect(() => {
     if (edit === "new") setForm({ name: "", muscleGroup: "Chest", equipment: "", category: "compound" });
@@ -344,6 +346,7 @@ function Library({ library }: { library: ExerciseDefinition[] }) {
                   {ex.equipment ? `, ${ex.equipment}` : ""}, {ex.category}
                 </p>
               </div>
+              <DemoButton preview name={ex.name} equipment={ex.equipment} onOpen={() => setDemo(library.indexOf(ex))} />
               <Button size="icon" variant="ghost" aria-label={`Edit ${ex.name}`} onClick={() => setEdit(ex)}>
                 <Pencil />
               </Button>
@@ -354,6 +357,7 @@ function Library({ library }: { library: ExerciseDefinition[] }) {
           ))}
         </ul>
       </CardBody>
+      <DemoSheet queue={library} index={demo} onIndex={setDemo} onClose={() => setDemo(null)} />
       <Dialog open={!!edit} onOpenChange={(o) => !o && setEdit(null)}>
         <DialogContent title={edit === "new" ? "Add exercise" : "Edit exercise"}>
           <form

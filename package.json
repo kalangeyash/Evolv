@@ -18,6 +18,12 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "build:ios-core": "node scripts/build-ios-core.mjs",
+    "3d:sync": "node scripts/3d/sync.mjs",
+    "3d:generate": "node scripts/3d/generate.mjs",
+    "3d:report": "node scripts/3d/generate.mjs --report",
+    "3d:previews": "node scripts/3d/previews.mjs --force",
+    "3d:validate": "node scripts/3d/validate.mjs",
+    "test:3d": "vitest run --project unit src/lib/exercise3d",
     "perf": "EVOLV_PERF=1 vitest run --project unit src/test/perf.test.ts"
   },
   "dependencies": {
@@ -36,6 +42,7 @@
     "recharts": "^3.11.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.1",
+    "three": "^0.188.0",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },
@@ -50,6 +57,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.3.0",
     "dexie": "^4.4.7",
     "eslint": "^9",
@@ -65,5 +73,5 @@
     "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@10.13.1",
-  "description": "EVOLV \u2014 Your Body. Your Data. Your Evolution. Personal fitness & nutrition intelligence platform."
+  "description": "EVOLV — Your Body. Your Data. Your Evolution. Personal fitness & nutrition intelligence platform."
 }

@@ -11,8 +11,8 @@ The Xcode target and Swift package keep their original names (`EVOLVSync`, `EVOL
 | **Today** | Overview | Calories ring and macro targets, intake through the day, quick logging (food, import, weigh-in, workout), meals, activity rings, weight trend, the day's workouts, observations, Apple Health prompt |
 | **Journal** | Food Journal | Meals by category with macros and provenance; add, edit (imported entries keep their original values and are marked corrected), delete, log again, frequent foods; the day's reports; "use the sum of entries" when a report's totals were chosen |
 | **Import** | Import Report | Paste Gemini's reply (`evolv.v1`/`v2` JSON) or a text report; preview with entry toggles and plan status (insert / update / kept correction / duplicate), add-to-day or replace, total checks, weigh-in choice, extras; import history with the original text, Gemini's analysis and delete |
-| **Training** | Training | Sessions by month with exercises and sets, editor with the exercise library, personal records with estimated 1RM progression, sessions per week, sets per muscle group; Apple Watch workouts matched to logged sessions |
-| **More** | everything else | Nutrition (day / week / month), Activity (reconciled with Apple Health, manual rings), Body (weigh-ins, measurements, 7-day average, trend, BMI), Sleep & Recovery, Insights and energy balance, History calendar, Goals (versioned targets), Profile, **Apple Health** (connect, history import, Sync Now, sync history, failed syncs, settings), Account (change password, sign out here or everywhere), Data & export (JSON backup, CSVs), Settings |
+| **Training** | Training | Sessions by month with exercises and sets, editor with the exercise library, personal records with estimated 1RM progression, sessions per week, sets per muscle group; Apple Watch workouts matched to logged sessions; **exercise guides in 3D** (iOS 18+; written guides on iOS 17), also from the workout editor, details, picker and records |
+| **More** | everything else | Nutrition (day / week / month), Activity (reconciled with Apple Health, manual rings), Body (weigh-ins, measurements, 7-day average, trend, BMI), Sleep & Recovery, Insights and energy balance, History calendar, Goals (versioned targets), Profile, **Apple Health** (connect, history import, Sync Now, sync history, failed syncs, settings), Account (change password, sign out here or everywhere), Data & export (JSON backup, CSVs), 3D demonstrations (preferences, downloads, licences), Settings |
 
 Not in the app (use the website): restoring a backup, moving EVOLV 1.x browser data, printable reports, deleting all data.
 
@@ -73,7 +73,7 @@ ios/
 | | |
 |---|---|
 | Mac | macOS with **Xcode 16 or newer** (the project uses Xcode 16 synchronized folders). Xcode 26 was current when this was written. |
-| iPhone | **iOS 17.0 or later**, physically connected or on the same network. HealthKit has no real data in the Simulator, and background delivery cannot be tested there. |
+| iPhone | **iOS 17.0 or later**, physically connected or on the same network. The 3D demonstrations need iOS 18. HealthKit has no real data in the Simulator, and background delivery cannot be tested there. |
 | Apple ID | **Free Apple ID:** run on your own iPhone from Xcode. The app expires after 7 days and must be reinstalled, and the free "Personal Team" may not offer every capability. **Apple Developer Program** (US$99/year, or local equivalent): needed for TestFlight, the App Store and builds that do not expire. Background delivery and distribution are not free. |
 | Supabase | The same project as the website, with migration `20261201000000_apple_health.sql` applied (see ../DEPLOYMENT.md). |
 
@@ -127,13 +127,14 @@ The website's **Open EVOLV on iPhone** button opens `evolv://sync`, which brings
 
 | What | Command | Needs |
 |---|---|---|
-| Sync engine, auth, API client, models, persistence, and the EVOLV Core bridge in JavaScriptCore (45 checks with fake HealthKit, fake EVOLV server and fake Supabase) | `cd ios/EVOLVSyncKit && swift run evolv-sync-checks` | Command Line Tools |
+| Sync engine, auth, API client, models, persistence, and the EVOLV Core bridge in JavaScriptCore (50 checks with fake HealthKit, fake EVOLV server and fake Supabase) | `cd ios/EVOLVSyncKit && swift run evolv-sync-checks` | Command Line Tools |
 | The bundled EVOLV Core in a bare JS context against an in-memory PostgREST (account set-up, food, weight, workouts, PRs, Gemini import, offline, every screen) | `pnpm exec vitest run src/native` | Node |
 | Committed bundle matches `src/` | `pnpm build:ios-core --check` | Node |
 | App target type-checks (all SwiftUI screens) | `ios/scripts/typecheck-app.sh` | Command Line Tools |
 | Same checks under XCTest | `swift test` (or Xcode → EVOLVSyncKit scheme → Test) | Xcode |
 | Server contract the app relies on (real Supabase: RPCs, RLS, idempotency, anchors, disconnect, delete, isolation) | `pnpm db:start && pnpm test:cloud` (`src/lib/health/health.cloud.test.ts`) | Docker |
 | Website with uploaded Apple Health data (desktop, Android, Safari, iPhone WebKit) | see ../TESTING.md (`e2e/apple-health.spec.ts`) | Docker, Playwright |
+| The 3D demonstrations on screen in the iOS Simulator: they move, follow their controls, survive rotation and backgrounding, and leave a half-typed workout alone | `ios/scripts/ui-tests.sh` (local Supabase and a local website build; see the script) | Xcode, Docker |
 | CI | `.github/workflows/ios.yml`: bundle check and core tests, kit checks, app type-check, and an unsigned iOS Simulator build with Xcode | |
 
 The checks cover:
@@ -169,7 +170,7 @@ The checks cover:
 
 ## 7. Physical-device test plan
 
-**None of these have been performed yet.** This code was written and verified on a Mac without Xcode or an iPhone: the core compiles against HealthKit and JavaScriptCore and passes its checks, the bundled EVOLV Core passes its tests, and the SwiftUI views type-check. The items below need a real iPhone (ideally with an Apple Watch). Record the date, device, iOS version and result for each.
+**None of these have been performed yet.** This code was written and verified on a Mac without an iPhone (the 3D demonstrations and the screens around them also in the iOS 27 Simulator, `ios/scripts/ui-tests.sh`): the core compiles against HealthKit and JavaScriptCore and passes its checks, the bundled EVOLV Core passes its tests, and the SwiftUI views type-check. The items below need a real iPhone (ideally with an Apple Watch). Record the date, device, iOS version and result for each.
 
 | # | Test | Expected |
 |---|---|---|
@@ -208,5 +209,11 @@ The checks cover:
 | 32 | Goals: save new targets effective today | Today uses them; earlier days keep the old targets (check History) |
 | 33 | Data & export → Full backup → Save to Files | A JSON file that the website's Data Management can restore |
 | 34 | Account → Sign out everywhere | This iPhone returns to Welcome; the website session ends too |
+| 35 | iOS 18+: Training → Exercise guides in 3D → an exercise you have not opened | Loads in a few seconds on mobile data; plays smoothly; the phone does not get hot in 5 minutes |
+| 36 | Drag, pinch, tap a muscle, full screen, turn the phone | The body follows; one muscle stays coloured; only full screen turns to landscape |
+| 37 | Log a workout, type a set, open the cube button, go back; also lock the phone while it is open | The typed set is still there; the movement continues after unlocking |
+| 38 | Download an exercise, airplane mode, restart the app while signed in | The downloaded exercise plays from the library |
+| 39 | iPhone with iOS 17: open an exercise guide | The text says that 3D needs iOS 18; the guide, muscles and mistakes are readable; nothing crashes |
+| 40 | VoiceOver on a demonstration | The scene names exercise, body and muscles; swiping up or down turns it; every button has a name |
 
 Results so far: _not yet run on a device_.

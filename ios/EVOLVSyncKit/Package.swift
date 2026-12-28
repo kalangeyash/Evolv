@@ -17,7 +17,13 @@ let package = Package(
     ],
     targets: [
         // Resources/evolv-core.js: the website's domain layer (scripts/build-ios-core.mjs).
-        .target(name: "EVOLVSyncKit", resources: [.copy("Resources/evolv-core.js")]),
+        // Resources/exercise3d-*.json: 3D exercise catalog, guides and licences (scripts/3d/generate.mjs).
+        .target(name: "EVOLVSyncKit", resources: [
+            .copy("Resources/evolv-core.js"),
+            .copy("Resources/exercise3d-catalog.json"),
+            .copy("Resources/exercise3d-app.json"),
+            .copy("Resources/exercise3d-licenses.json"),
+        ]),
         .target(name: "EVOLVSyncKitChecks", dependencies: ["EVOLVSyncKit"]),
         .executableTarget(name: "evolv-sync-checks", dependencies: ["EVOLVSyncKitChecks"]),
         .testTarget(name: "EVOLVSyncKitTests", dependencies: ["EVOLVSyncKitChecks"]),

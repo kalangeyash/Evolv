@@ -4,6 +4,10 @@ _Last updated: 2026-11-29 (v2.0.0, cloud migration)_
 
 "Complete" means implemented **and** verified by the test or check named next to it.
 
+## Interactive 3D exercises — 2026-12-28
+
+On the branch `feat/interactive-3d-exercises`; not deployed. Website, PWA and iPhone app. Automated checks pass, including the iPhone app in the iOS 27 Simulator. **Not yet seen on a physical phone or on iOS 17.** Results, limitations and the manual checks that are left: [docs/3d-exercises/FINAL_AUDIT.md](docs/3d-exercises/FINAL_AUDIT.md).
+
 ## EVOLV for iPhone: full native app — 2026-12-08
 
 The iOS app is no longer only an Apple Health uploader: it covers the website's features natively (ios/README.md, "What the app does"). "Done" means implemented and verified by the named check; "needs device" means not yet run on an iPhone or in Xcode.

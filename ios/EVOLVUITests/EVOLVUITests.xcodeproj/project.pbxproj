@@ -1,0 +1,20 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		8C7DD922AD47494FC02C388E = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = EVOLVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		25D902C24283AB8CFBAC54DF = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+		D6E4A9B6646C62FC48BAA6DD = {isa = PBXGroup; children = (8C7DD922AD47494FC02C388E); name = Products; sourceTree = "<group>"; };
+		FAD58DE7366495DB4650CFEF = {isa = PBXGroup; children = (25D902C24283AB8CFBAC54DF, D6E4A9B6646C62FC48BAA6DD); sourceTree = "<group>"; };
+		F2AB5FB218DA8B84623F4557 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		42AEFBAE01D2DFD981F7DA7D = {isa = PBXNativeTarget; buildConfigurationList = 313A21D5BADC6F5632238EBF; buildPhases = (F2AB5FB218DA8B84623F4557); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (25D902C24283AB8CFBAC54DF); name = EVOLVUITests; productName = EVOLVUITests; productReference = 8C7DD922AD47494FC02C388E; productType = "com.apple.product-type.bundle.ui-testing"; };
+		4DC844ABCCFC0D132D087C1C = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; }; buildConfigurationList = 288404204E3D452229308317; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = FAD58DE7366495DB4650CFEF; productRefGroup = D6E4A9B6646C62FC48BAA6DD; projectDirPath = ""; projectRoot = ""; targets = (42AEFBAE01D2DFD981F7DA7D); };
+		B69466B536F8CE43B6356EC1 = {isa = XCBuildConfiguration; buildSettings = {SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; }; name = Debug; };
+		626726E60BD1215F36719A30 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = io.evolv.uitest.runner; PRODUCT_NAME = "$(TARGET_NAME)"; GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = 1; SWIFT_VERSION = 5.0; USES_XCTRUNNER = YES; }; name = Debug; };
+		288404204E3D452229308317 = {isa = XCConfigurationList; buildConfigurations = (B69466B536F8CE43B6356EC1); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		313A21D5BADC6F5632238EBF = {isa = XCConfigurationList; buildConfigurations = (626726E60BD1215F36719A30); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+	};
+	rootObject = 4DC844ABCCFC0D132D087C1C;
+}

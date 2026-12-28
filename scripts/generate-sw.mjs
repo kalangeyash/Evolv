@@ -14,6 +14,8 @@ if (!existsSync(OUT)) {
 const files = [];
 (function walk(dir) {
   for (const name of readdirSync(dir)) {
+    // The 3D exercise files (hundreds of MB) are fetched one exercise at a time, never precached.
+    if (dir === OUT && name === "exercise3d") continue;
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p);
     else files.push(p);
@@ -76,6 +78,15 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE + "/")) return;
   if (request.headers.has("authorization") || request.headers.has("apikey")) return;
   if (["/rest/v1/", "/auth/v1/", "/realtime/v1/", "/storage/v1/", "/functions/v1/"].some((p) => url.pathname.includes(p))) return;
+
+  // 3D exercise files live in their own cache, which the app fills, checks and
+  // trims (src/lib/exercise3d/assets.ts). Nothing is stored from here.
+  if (url.pathname.startsWith(BASE + "/exercise3d/")) {
+    event.respondWith(
+      caches.match(request).then((hit) => hit || fetch(request)).catch(() => Response.error())
+    );
+    return;
+  }
 
   if (request.mode === "navigate") {
     // Network first so updates arrive promptly; cached shell when offline.
